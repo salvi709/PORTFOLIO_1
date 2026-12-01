@@ -1,0 +1,133 @@
+import http from "http";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { processInquiryPayload } from "./src/server/inquiryHandler.js";
+import { fetchGithubActivity } from "./src/server/githubHandler.js";
+import { profileConfig } from "./src/config/profileConfig.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.resolve(__dirname, "dist");
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_BODY_BYTES = 32 * 1024;
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".mp4": "video/mp4",
+};
+
+function getClientIp(req) {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.length > 0) {
+    return fwd.split(",")[0].trim();
+  }
+  return req.socket?.remoteAddress || "unknown";
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(data));
+}
+
+const server = http.createServer(async (req, res) => {
+  const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  const pathname = reqUrl.pathname;
+
+  if (pathname === "/api/inquiry") {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" });
+      return;
+    }
+
+    let body = "";
+    let size = 0;
+    let aborted = false;
+
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        aborted = true;
+        sendJson(res, 413, { ok: false, error: "Payload too large." });
+        req.destroy();
+        return;
+      }
+      body += chunk;
+    });
+
+    req.on("end", async () => {
+      if (aborted) return;
+      try {
+        const parsed = JSON.parse(body || "{}");
+        const result = await processInquiryPayload(parsed, getClientIp(req));
+        sendJson(res, result.status, result.body);
+      } catch {
+        sendJson(res, 400, { ok: false, error: "Invalid request payload." });
+      }
+    });
+    return;
+  }
+
+  if (pathname === "/api/github") {
+    if (req.method !== "GET") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" });
+      return;
+    }
+    const forceRefresh = reqUrl.searchParams.get("refresh") === "1";
+    const result = await fetchGithubActivity({
+      username: profileConfig.githubUsername,
+      repos: profileConfig.selectedGithubRepos,
+      forceRefresh,
+    });
+    res.writeHead(result.status, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=120",
+    });
+    res.end(JSON.stringify(result.body));
+    return;
+  }
+
+  // Static asset serving with strict path confinement inside DIST_DIR
+  const safeRelative = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.(\/|\\|$))+/, "");
+  let targetPath = path.resolve(DIST_DIR, safeRelative.replace(/^\/+/, ""));
+  if (!targetPath.startsWith(DIST_DIR + path.sep) && targetPath !== DIST_DIR) {
+    res.writeHead(403);
+    res.end("Forbidden");
+    return;
+  }
+
+  if (!fs.existsSync(targetPath) || fs.statSync(targetPath).isDirectory()) {
+    targetPath = path.join(DIST_DIR, "index.html");
+  }
+
+  if (!fs.existsSync(targetPath)) {
+    res.writeHead(404);
+    res.end("Build output not found. Run npm run build first.");
+    return;
+  }
+
+  const ext = path.extname(targetPath).toLowerCase();
+  res.writeHead(200, {
+    "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+  });
+  fs.createReadStream(targetPath).pipe(res);
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Portfolio server running at http://0.0.0.0:${PORT}`);
+});

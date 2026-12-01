@@ -237,6 +237,25 @@
   .contact-form-action { align-items:flex-start; flex-direction:column; gap:15px; }
   .contact-form-action button { min-height:52px; }
 }
+.social-links {
+  flex-wrap: wrap;
+  gap: 18px 32px;
+}
+.social-link-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: color 0.22s ease, transform 0.22s ease;
+}
+.social-link-item svg {
+  color: var(--accent, #FF3CAC);
+  opacity: 0.85;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.social-link-item:hover svg {
+  opacity: 1;
+  transform: translateY(-1px);
+}
 @media(prefers-reduced-motion:reduce) {
   .question-answer,.question-sign::after,.curious-note span { transition:none; }
 }

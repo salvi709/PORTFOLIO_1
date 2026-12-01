@@ -1,6 +1,6 @@
 /* ============================================================
    GitHubSection — "Behind the Commits"
-   Static demonstrative contribution calendar + tech-stack marquee.
+   Live GitHub contribution calendar + tech-stack marquee.
    ============================================================ */
 
 .github-section {
@@ -16,16 +16,112 @@
   /* SectionHeader handles its own spacing */
 }
 
+/* ---- live sync status bar ---- */
+.gh-live-bar {
+  margin-top: 3rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+
+.gh-profile-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.42rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.02);
+  transition: border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.gh-profile-pill:hover {
+  border-color: rgba(255, 60, 172, 0.55);
+  color: #fff;
+  box-shadow: 0 0 18px rgba(217, 70, 239, 0.16);
+}
+
+.gh-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #FF3CAC;
+  box-shadow: 0 0 8px rgba(255, 60, 172, 0.85);
+}
+
+.gh-sync-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.gh-sync-time {
+  font-family: var(--font-body);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.gh-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.36rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--secondary);
+  font-family: var(--font-body);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.gh-refresh-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.gh-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.gh-spin {
+  animation: gh-rotate 0.9s linear infinite;
+}
+
+@keyframes gh-rotate {
+  to { transform: rotate(360deg); }
+}
+
 /* ============================================================
    Contribution calendar
    ============================================================ */
 .gh-grid-wrap {
-  margin-top: 4.5rem;
+  margin-top: 1.5rem;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 .gh-grid-wrap::-webkit-scrollbar { display: none; }
+
+.gh-calendar-link {
+  display: block;
+  width: fit-content;
+  text-decoration: none;
+}
 
 .gh-grid {
   display: flex;
@@ -74,6 +170,21 @@
   transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
+.gh-cell--empty {
+  background: transparent;
+  pointer-events: none;
+}
+
+.gh-cell--skeleton {
+  background: rgba(168, 85, 247, 0.12);
+  animation: gh-pulse 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes gh-pulse {
+  from { opacity: 0.35; }
+  to { opacity: 0.85; }
+}
+
 .gh-cell:hover {
   transform: scale(1.35);
   opacity: 1 !important;
@@ -86,6 +197,15 @@
 .gh-cell--l3 { background: rgba(217, 70, 239, 0.78); }
 .gh-cell--l4 { background: #FF3CAC; }
 
+.gh-grid-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-top: 0.9rem;
+}
+
 .gh-grid-note {
   font-family: var(--font-body);
   font-size: 0.65rem;
@@ -93,8 +213,113 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
-  margin: 0.9rem 0 0;
-  opacity: 0.6;
+  margin: 0;
+  opacity: 0.75;
+}
+
+.gh-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-body);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.gh-legend .gh-cell {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+}
+
+.gh-fallback-box {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1.5rem;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--secondary);
+  font-size: 0.85rem;
+}
+
+.gh-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* Optional commit cards (shown only when selectedGithubRepos is populated) */
+.gh-commits-list {
+  margin-top: 2.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.25rem;
+}
+
+.gh-commit-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1.25rem;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.gh-commit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.gh-commit-repo {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--paper);
+}
+
+.gh-commit-sha {
+  font-size: 0.72rem;
+  color: #F0ABFC;
+  background: rgba(217, 70, 239, 0.14);
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+.gh-commit-msg {
+  font-size: 0.84rem;
+  color: var(--secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.gh-commit-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.gh-commit-links {
+  display: flex;
+  gap: 1rem;
+  margin-top: 0.25rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.gh-commit-links a {
+  color: #F0ABFC;
+}
+
+.gh-commit-links a:hover {
+  color: #FF3CAC;
 }
 
 /* ============================================================

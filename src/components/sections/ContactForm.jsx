@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { personalInfo } from "../../data/portfolioData";
+import { profileConfig, buildMailtoHref } from "../../config/profileConfig";
 import useContentRefresh from "../../hooks/useContentRefresh";
 import {
   validateDescription,
@@ -7,33 +7,31 @@ import {
   submitInquiry,
 } from "../../lib/contactApi";
 
-const projectTypes = [
-  "Website / Development",
-  "Frontend Engineering",
-  "UI/UX Design",
-  "Web Applications",
-  "AI & Data Science Project",
-  "Video Editing",
-  "Motion Graphics",
-  "Creative Development",
-  "Something Else",
+const INQUIRY_TYPES = [
+  "Freelance opportunity",
+  "Website development",
+  "UI/UX design",
+  "Video editing",
+  "Collaboration",
+  "Internship opportunity",
+  "General inquiry",
+  "Other",
 ];
 
 export default function ContactForm() {
   const root = useRef(null);
   useContentRefresh(root);
 
-  // Form Fields
   const [formData, setFormData] = useState({
     name: "",
     email: "",
-    projectType: "",
-    budget: "",
+    phone: "",
+    inquiryType: "",
+    subject: "",
     message: "",
     website: "", // Honeypot field
   });
 
-  // AI Validation State
   const [aiState, setAiState] = useState({
     status: "idle", // 'idle' | 'validating' | 'relevant' | 'needs_clarification' | 'spam'
     feedback: "",
@@ -43,24 +41,22 @@ export default function ContactForm() {
     lastCheckedMessage: "",
   });
 
-  // Submission State
   const [submitState, setSubmitState] = useState({
     status: "idle", // 'idle' | 'submitting' | 'success' | 'error'
     message: "",
     resultData: null,
   });
 
-  // Handle Input Changes
+  const inFlightRef = useRef(false);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
 
-    // Reset error on modification
     if (submitState.status === "error") {
       setSubmitState({ status: "idle", message: "", resultData: null });
     }
 
-    // Reset AI state if description changes meaningfully
     if (name === "message" && aiState.status !== "idle") {
       if (Math.abs(value.length - aiState.lastCheckedMessage.length) > 10) {
         setAiState((prev) => ({
@@ -74,7 +70,6 @@ export default function ContactForm() {
     }
   };
 
-  // Trigger AI Validation on Blur
   const handleDescriptionBlur = async () => {
     const msg = formData.message.trim();
     if (
@@ -90,7 +85,7 @@ export default function ContactForm() {
     try {
       const result = await validateDescription({
         message: msg,
-        projectType: formData.projectType,
+        inquiryType: formData.inquiryType,
       });
 
       const classification = result.classification || "RELEVANT";
@@ -121,7 +116,6 @@ export default function ContactForm() {
     }
   };
 
-  // Request AI Description Improvement
   const handleImproveDescription = async () => {
     if (!formData.message.trim() || aiState.improving) return;
 
@@ -130,7 +124,7 @@ export default function ContactForm() {
     try {
       const res = await improveDescription({
         message: formData.message,
-        projectType: formData.projectType,
+        inquiryType: formData.inquiryType,
       });
 
       if (res && res.improvedText) {
@@ -141,16 +135,16 @@ export default function ContactForm() {
           showSuggestion: true,
         }));
       }
-    } catch (err) {
+    } catch {
       setAiState((prev) => ({
         ...prev,
         improving: false,
-        feedback: "Could not generate suggestion. Please continue writing your thoughts.",
+        feedback:
+          "Could not generate suggestion right now. Please continue writing your message.",
       }));
     }
   };
 
-  // Apply Improved Text to Message
   const handleApplySuggestion = () => {
     if (!aiState.suggestion) return;
     setFormData((prev) => ({ ...prev, message: aiState.suggestion }));
@@ -164,30 +158,29 @@ export default function ContactForm() {
     });
   };
 
-  // Submit Handler
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Prevent duplicate submits
-    if (submitState.status === "submitting") return;
+    if (inFlightRef.current || submitState.status === "submitting") return;
 
-    // Validate Required Fields
     const name = formData.name.trim();
     const email = formData.email.trim();
+    const phone = formData.phone.trim();
+    const inquiryType = formData.inquiryType || "General inquiry";
+    const subject = formData.subject.trim();
     const message = formData.message.trim();
 
-    if (!name || !email || !message) {
+    if (!name || name.length < 2) {
       setSubmitState({
         status: "error",
-        message: "Please fill in all required fields (Name, Email, and Project Description).",
+        message: "Please enter your full name (at least 2 characters).",
         resultData: null,
       });
       return;
     }
 
-    // Email format check
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    if (!email || !emailRegex.test(email)) {
       setSubmitState({
         status: "error",
         message: "Please enter a valid email address.",
@@ -196,30 +189,61 @@ export default function ContactForm() {
       return;
     }
 
-    // If marked as SPAM, polite rejection
-    if (aiState.status === "spam") {
+    if (phone) {
+      const digits = phone.replace(/\D/g, "");
+      if (!/^[+\d\s().-]+$/.test(phone) || digits.length < 7 || digits.length > 15) {
+        setSubmitState({
+          status: "error",
+          message:
+            "Phone number looks invalid. Enter 7–15 digits or leave the optional field blank.",
+          resultData: null,
+        });
+        return;
+      }
+    }
+
+    if (!subject || subject.length < 2) {
       setSubmitState({
         status: "error",
-        message:
-          "This form is dedicated to project collaborations and creative work. Please adjust your message to describe your project.",
+        message: "Please enter a brief subject for your inquiry.",
         resultData: null,
       });
       return;
     }
 
+    if (!message || message.length < 10) {
+      setSubmitState({
+        status: "error",
+        message:
+          "Please share at least 10 characters describing your inquiry so I have enough context.",
+        resultData: null,
+      });
+      return;
+    }
+
+    if (aiState.status === "spam") {
+      setSubmitState({
+        status: "error",
+        message:
+          "This form is dedicated to project collaborations and genuine inquiries. Please adjust your message.",
+        resultData: null,
+      });
+      return;
+    }
+
+    inFlightRef.current = true;
     setSubmitState({
       status: "submitting",
-      message: "Sending inquiry to Google Sheets...",
+      message: "Validating and saving your inquiry...",
       resultData: null,
     });
 
     try {
-      // 1. Fast AI check if not yet checked
       let currentAiValidation = null;
       if (aiState.status === "idle" || aiState.lastCheckedMessage !== message) {
         const check = await validateDescription({
           message,
-          projectType: formData.projectType,
+          inquiryType,
         });
         if (check.classification === "SPAM_OR_IRRELEVANT") {
           setAiState({
@@ -232,7 +256,9 @@ export default function ContactForm() {
           });
           setSubmitState({
             status: "error",
-            message: check.feedback || "This form is dedicated to project inquiries.",
+            message:
+              check.feedback ||
+              "This form is dedicated to project collaborations and genuine inquiries.",
             resultData: null,
           });
           return;
@@ -248,12 +274,12 @@ export default function ContactForm() {
         };
       }
 
-      // 2. Submit to Google Sheets via serverless endpoint
       const response = await submitInquiry({
         name,
         email,
-        projectType: formData.projectType,
-        budget: formData.budget,
+        phone,
+        inquiryType,
+        subject,
         message,
         honeypot: formData.website,
         aiValidation: currentAiValidation,
@@ -262,40 +288,57 @@ export default function ContactForm() {
       if (response && response.ok) {
         setSubmitState({
           status: "success",
-          message: "Your inquiry has been recorded in Sarthak's project spreadsheet.",
+          message:
+            response.message ||
+            "Your inquiry has been saved to Sarthak's Google Sheet.",
           resultData: response,
         });
       } else {
-        throw new Error(response?.error || "Failed to save inquiry to spreadsheet.");
+        throw new Error(
+          response?.error || "Failed to save inquiry to Google Sheets."
+        );
       }
     } catch (err) {
-      console.warn("Submission failed:", err);
+      console.warn("Inquiry submission issue:", err?.message || err);
       setSubmitState({
         status: "error",
         message:
-          err.message ||
-          "Could not save inquiry to Google Sheets. You can retry or open a pre-filled email draft below.",
+          err?.message ||
+          "Could not save inquiry to Google Sheets right now. Please retry or email directly below.",
         resultData: null,
       });
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
-  // Fallback: Open pre-filled email client draft
-  const openEmailDraftFallback = () => {
-    const subject = `Portfolio enquiry — ${formData.projectType || "New Project"}`;
-    const body = `Hi Sarthak,\n\n${formData.message}\n\nName: ${formData.name}\nEmail: ${formData.email}\nProject type: ${formData.projectType || "General"}\nApproximate budget: ${formData.budget || "Not specified"}`;
-    window.location.href = `mailto:${personalInfo.email}?subject=${encodeURIComponent(
-      subject
-    )}&body=${encodeURIComponent(body)}`;
+  const getPrefilledMailtoHref = () => {
+    const subjectLine = formData.subject.trim()
+      ? `${profileConfig.emailSubject} — ${formData.subject.trim()}`
+      : `${profileConfig.emailSubject}${formData.inquiryType ? ` (${formData.inquiryType})` : ""}`;
+    const body = [
+      `Hi Sarthak,`,
+      ``,
+      formData.message.trim() || "(Write your inquiry here)",
+      ``,
+      `Name: ${formData.name.trim() || "Not provided"}`,
+      `Email: ${formData.email.trim() || "Not provided"}`,
+      formData.phone.trim() ? `Phone: ${formData.phone.trim()}` : null,
+      `Inquiry type: ${formData.inquiryType || "General inquiry"}`,
+    ]
+      .filter((line) => line !== null)
+      .join("\n");
+
+    return buildMailtoHref({ subject: subjectLine, body });
   };
 
-  // Reset form to send another inquiry
   const handleReset = () => {
     setFormData({
       name: "",
       email: "",
-      projectType: "",
-      budget: "",
+      phone: "",
+      inquiryType: "",
+      subject: "",
       message: "",
       website: "",
     });
@@ -320,19 +363,32 @@ export default function ContactForm() {
         <div className="contact-result-card success" role="status">
           <h3 className="contact-result-heading">Inquiry Recorded.</h3>
           <p className="contact-result-body">
-            Thank you, <strong>{formData.name}</strong>. Your project details have been
-            saved directly into my spreadsheet. I typically review incoming briefs and reply
-            within 24–48 hours at <em>{formData.email}</em>.
+            Thank you, <strong>{formData.name}</strong>. Your inquiry has been
+            saved directly to Sarthak&apos;s Google Sheet. Expect a response at{" "}
+            <em>{formData.email}</em> within 24–48 hours.
           </p>
           <div className="contact-result-meta">
             <span>
-              Timestamp: <strong>{submitState.resultData?.timestamp || "Just now"}</strong>
+              Submission ID:{" "}
+              <strong>{submitState.resultData?.submissionId || "Recorded"}</strong>
             </span>
             <span>
-              Status: <strong className="text-lavender-electric">New Inquiry</strong>
+              Date &amp; Time:{" "}
+              <strong>{submitState.resultData?.timestamp || "Just now"}</strong>
             </span>
             <span>
-              Category: <strong>{formData.projectType || "General Inquiry"}</strong>
+              Inquiry Type:{" "}
+              <strong>
+                {submitState.resultData?.inquiryType ||
+                  formData.inquiryType ||
+                  "General inquiry"}
+              </strong>
+            </span>
+            <span>
+              Status:{" "}
+              <strong className="text-lavender-electric">
+                {submitState.resultData?.submissionStatus || "New Inquiry"}
+              </strong>
             </span>
           </div>
           <div className="contact-result-actions">
@@ -342,7 +398,7 @@ export default function ContactForm() {
               className="ai-btn-sm"
               aria-label="Send another inquiry"
             >
-              Send another message ↗
+              Send another inquiry ↗
             </button>
           </div>
         </div>
@@ -360,10 +416,10 @@ export default function ContactForm() {
             aria-hidden="true"
           />
 
-          {/* Row 1: Name and Email */}
+          {/* Row 1: Full Name and Email Address */}
           <div className="contact-form-grid">
             <label htmlFor="contact-name">
-              Your name *
+              Full name *
               <input
                 id="contact-name"
                 name="name"
@@ -393,42 +449,59 @@ export default function ContactForm() {
             </label>
           </div>
 
-          {/* Row 2: Project Type and Budget */}
+          {/* Row 2: Phone Number (optional) and Inquiry Type */}
           <div className="contact-form-grid">
+            <label htmlFor="contact-phone">
+              Phone number (optional)
+              <input
+                id="contact-phone"
+                name="phone"
+                type="tel"
+                value={formData.phone}
+                onChange={handleChange}
+                autoComplete="tel"
+                maxLength={25}
+                placeholder="e.g. +91 98765 43210"
+                disabled={submitState.status === "submitting"}
+              />
+            </label>
             <label htmlFor="contact-type">
-              Project type
+              Inquiry type
               <select
                 id="contact-type"
-                name="projectType"
-                value={formData.projectType}
+                name="inquiryType"
+                value={formData.inquiryType}
                 onChange={handleChange}
                 disabled={submitState.status === "submitting"}
               >
                 <option value="">Choose the closest fit</option>
-                {projectTypes.map((type) => (
+                {INQUIRY_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {type}
                   </option>
                 ))}
               </select>
             </label>
-            <label htmlFor="contact-budget">
-              Approximate budget (optional)
-              <input
-                id="contact-budget"
-                name="budget"
-                value={formData.budget}
-                onChange={handleChange}
-                maxLength={80}
-                placeholder="e.g. $1k–$3k, flexible, or open"
-                disabled={submitState.status === "submitting"}
-              />
-            </label>
           </div>
 
-          {/* Row 3: Description with AI feedback */}
+          {/* Row 3: Subject */}
+          <label htmlFor="contact-subject">
+            Subject *
+            <input
+              id="contact-subject"
+              name="subject"
+              value={formData.subject}
+              onChange={handleChange}
+              required
+              maxLength={140}
+              placeholder="e.g. Portfolio website build, UI/UX internship, or video edit"
+              disabled={submitState.status === "submitting"}
+            />
+          </label>
+
+          {/* Row 4: Message */}
           <label htmlFor="contact-message">
-            What do you have in mind? *
+            Message *
             <textarea
               id="contact-message"
               name="message"
@@ -436,27 +509,26 @@ export default function ContactForm() {
               onChange={handleChange}
               onBlur={handleDescriptionBlur}
               required
-              maxLength={2500}
+              minLength={10}
+              maxLength={3000}
               rows={5}
-              placeholder="Start with the idea. The neatly organised version can wait."
+              placeholder="Share the idea, goals, or timeline. A rough brief is completely fine."
               disabled={submitState.status === "submitting"}
             />
           </label>
 
-          {/* AI Validation Status Pill */}
           {aiState.status === "validating" && (
             <div className="ai-status-indicator analyzing" aria-live="polite">
-              <span className="spinner-dot" /> Analyzing project description with AI...
+              <span className="spinner-dot" /> Reviewing inquiry details...
             </div>
           )}
 
           {aiState.status === "relevant" && (
             <div className="ai-status-indicator relevant" aria-live="polite">
-              <span>✓</span> {aiState.feedback || "Relevant inquiry • Ready to submit"}
+              <span>✓</span> {aiState.feedback || "Ready to submit"}
             </div>
           )}
 
-          {/* AI Clarification Box */}
           {aiState.status === "needs_clarification" && (
             <div className="ai-feedback-box clarification" aria-live="polite">
               <div className="ai-feedback-header">
@@ -466,9 +538,9 @@ export default function ContactForm() {
                   onClick={handleImproveDescription}
                   disabled={aiState.improving}
                   className="ai-btn-sm"
-                  title="Make this description clearer while preserving your exact meaning"
+                  title="Refine clarity while preserving your exact meaning"
                 >
-                  {aiState.improving ? "Refining..." : "✨ Improve description"}
+                  {aiState.improving ? "Refining..." : "✨ Improve message"}
                 </button>
               </div>
               <p className="ai-feedback-message">
@@ -476,14 +548,13 @@ export default function ContactForm() {
                   "Could you tell me a little more about what you're looking to build?"}
               </p>
 
-              {/* Optional Suggestion Preview */}
               {aiState.showSuggestion && aiState.suggestion && (
                 <div className="ai-suggestion-preview">
                   <p className="text-xs font-semibold text-offwhite mb-1">
-                    Suggested revision (client review):
+                    Suggested revision:
                   </p>
                   <p className="text-sm italic text-secondary">
-                    "{aiState.suggestion}"
+                    &ldquo;{aiState.suggestion}&rdquo;
                   </p>
                   <div className="ai-suggestion-actions">
                     <button
@@ -500,7 +571,7 @@ export default function ContactForm() {
                       }
                       className="ai-btn-sm"
                     >
-                      Keep my original
+                      Keep original
                     </button>
                   </div>
                 </div>
@@ -508,7 +579,6 @@ export default function ContactForm() {
             </div>
           )}
 
-          {/* AI Spam / Irrelevant Warning */}
           {aiState.status === "spam" && (
             <div className="ai-feedback-box warning" role="alert">
               <div className="ai-feedback-header text-red-400">
@@ -521,7 +591,6 @@ export default function ContactForm() {
             </div>
           )}
 
-          {/* Submission Error Card */}
           {submitState.status === "error" && (
             <div className="contact-result-card error" role="alert">
               <p className="text-sm text-red-300 font-medium mb-2">
@@ -536,18 +605,16 @@ export default function ContactForm() {
                 >
                   Retry submission ↗
                 </button>
-                <button
-                  type="button"
-                  onClick={openEmailDraftFallback}
-                  className="ai-btn-sm"
-                >
-                  Open pre-filled email draft instead ↗
-                </button>
+                <a href={getPrefilledMailtoHref()} className="ai-btn-sm">
+                  Email via Gmail instead ↗
+                </a>
+                <a href={profileConfig.phoneHref} className="ai-btn-sm">
+                  Call {profileConfig.phone} ↗
+                </a>
               </div>
             </div>
           )}
 
-          {/* Action Row */}
           <div className="contact-form-action mt-6">
             <button
               type="submit"
@@ -556,25 +623,24 @@ export default function ContactForm() {
             >
               {submitState.status === "submitting" ? (
                 <>
-                  <span className="spinner-dot" /> Recording inquiry...
+                  <span className="spinner-dot" /> Sending inquiry...
                 </>
               ) : (
                 <>
-                  Send inquiry to spreadsheet <span aria-hidden="true">↗</span>
+                  Send inquiry <span aria-hidden="true">↗</span>
                 </>
               )}
             </button>
             <p id="sheets-workflow">
-              Records directly into Sarthak's project spreadsheet with AI validation.
+              Submitted directly to Sarthak&apos;s inquiry spreadsheet with server-side validation.
               <br />
-              No spam, no third-party tracking.
+              Or reach out directly via Gmail or phone below.
             </p>
           </div>
 
-          {/* Privacy Notice */}
           <p className="contact-privacy-note">
-            Privacy notice: Submitted details are processed securely and used solely to
-            evaluate and respond to your project inquiry.
+            Privacy notice: Your name, contact details, and inquiry message are collected solely to
+            review and respond to your message. No third-party tracking or credential exposure.
           </p>
         </form>
       )}

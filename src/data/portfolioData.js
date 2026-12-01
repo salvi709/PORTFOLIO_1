@@ -1,13 +1,19 @@
+import { profileConfig } from "../config/profileConfig";
+
 export const personalInfo = {
-  name: "Sarthak Salvi",
-  email: "sarthaksalvi2004@gmail.com",
-  role: "AI & Data Science Engineering Student · Developer · Video Editor",
-  tagline: "Code × Design × Motion × Storytelling",
-  location: "Mumbai, India",
+  name: profileConfig.name,
+  email: profileConfig.email,
+  emailHref: profileConfig.emailHref,
+  phone: profileConfig.phone,
+  phoneHref: profileConfig.phoneHref,
+  role: profileConfig.role,
+  tagline: profileConfig.tagline,
+  location: profileConfig.location,
   socials: {
-    github: "https://github.com/SarthakSalvi",
-    linkedin: "https://www.linkedin.com/in/sarthak-salvi-b52936278",
-    email: "mailto:sarthaksalvi2004@gmail.com",
+    github: profileConfig.githubUrl,
+    linkedin: profileConfig.linkedinUrl,
+    email: profileConfig.emailHref,
+    phone: profileConfig.phoneHref,
   },
 };
 

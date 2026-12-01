@@ -129,10 +129,12 @@ function handleImprove(data) {
  * Handle inquiry submission and Google Sheets row insertion
  */
 function handleSubmit(data) {
+  const submissionId = sanitize(data.submissionId || ("INQ-" + Utilities.formatDate(new Date(), "UTC", "yyyyMMdd") + "-" + Math.random().toString(16).slice(2, 8).toUpperCase()));
   const name = sanitize(data.name || "");
   const email = sanitize(data.email || "");
-  const projectType = sanitize(data.projectType || "General Inquiry");
-  const budget = sanitize(data.budget || "Not specified");
+  const phone = sanitize(data.phone || "Not provided");
+  const inquiryType = sanitize(data.inquiryType || data.projectType || "General inquiry");
+  const subject = sanitize(data.subject || (inquiryType + " — Portfolio Inquiry"));
   const message = sanitize(data.message || "");
   const clientValidation = data.aiValidation || null;
 
@@ -145,31 +147,36 @@ function handleSubmit(data) {
     return createJsonResponse({ ok: false, error: "Please provide a valid email address." }, 400);
   }
 
-  if (!message || message.length < 5 || message.length > 3000) {
-    return createJsonResponse({ ok: false, error: "Project description must be between 5 and 3000 characters." }, 400);
+  if (!message || message.length < 10 || message.length > 3000) {
+    return createJsonResponse({ ok: false, error: "Message must be between 10 and 3000 characters." }, 400);
   }
 
-  // Rate Limiting via CacheService (max 3 submissions per email in 5 minutes)
+  // Rate Limiting via CacheService (max 4 submissions per email in 10 minutes)
   const cache = CacheService.getScriptCache();
-  const rateKey = "rate_" + Utilities.base64Encode(email).slice(0, 32);
+  const rateKey = "rate_" + Utilities.base64Encode(email.toLowerCase()).slice(0, 32);
   const currentCount = parseInt(cache.get(rateKey) || "0", 10);
-  if (currentCount >= 3) {
+  if (currentCount >= 4) {
     return createJsonResponse({
       ok: false,
       error: "You have submitted multiple inquiries recently. Please wait a few minutes before submitting another."
     }, 429);
   }
-  cache.put(rateKey, String(currentCount + 1), 300);
+  cache.put(rateKey, String(currentCount + 1), 600);
+
+  // Duplicate check via CacheService (3 minutes)
+  const dupKey = "dup_" + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email.toLowerCase() + "|" + subject + "|" + message)).slice(0, 32);
+  if (cache.get(dupKey)) {
+    return createJsonResponse({ ok: false, error: "This exact inquiry was already received moments ago." }, 409);
+  }
+  cache.put(dupKey, "1", 180);
 
   // Perform or reuse AI validation
   let classification = clientValidation?.classification;
-  let reason = clientValidation?.reason || "";
   let feedback = clientValidation?.feedback || "";
 
   if (!classification) {
-    const aiCheck = callGeminiClassifier(message, projectType);
+    const aiCheck = callGeminiClassifier(message, inquiryType);
     classification = aiCheck.classification;
-    reason = aiCheck.reason;
     feedback = aiCheck.feedback;
   }
 
@@ -182,35 +189,33 @@ function handleSubmit(data) {
     }, 400);
   }
 
-  // Append row to Google Sheets
+  // Append row to Google Sheets using the 9-column schema
   const sheet = getOrCreateInquirySheet();
-  const timestamp = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss 'IST'");
-  const inquiryStatus = "New Inquiry";
+  const timestamp = String(data.dateTime || Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss 'IST'"));
+  const inquiryStatus = sanitize(data.status || "New Inquiry");
 
   sheet.appendRow([
+    submissionId,
     timestamp,
     name,
     email,
-    projectType,
-    budget,
+    phone,
+    inquiryType,
+    subject,
     message,
-    classification || "RELEVANT",
-    inquiryStatus,
-    reason || "Validated by Gemini AI"
+    inquiryStatus
   ]);
 
   const lastRow = sheet.getLastRow();
-
-  // Format row: center timestamp, status, category
   sheet.getRange(lastRow, 1).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 4).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 5).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 7).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 8).setHorizontalAlignment("center");
+  sheet.getRange(lastRow, 2).setHorizontalAlignment("center");
+  sheet.getRange(lastRow, 6).setHorizontalAlignment("center");
+  sheet.getRange(lastRow, 9).setHorizontalAlignment("center");
 
   return createJsonResponse({
     ok: true,
-    message: "Inquiry saved successfully to Google Sheets.",
+    message: "Your inquiry has been saved to Sarthak's Google Sheet.",
+    submissionId: submissionId,
     rowNumber: lastRow,
     timestamp: timestamp,
     classification: classification
@@ -410,15 +415,15 @@ function getOrCreateInquirySheet() {
   // Check if header row exists
   if (sheet.getLastRow() === 0) {
     const headers = [
-      "Submission Date & Time",
-      "Client Name",
-      "Client Email",
-      "Project Category",
-      "Approx. Budget",
-      "Project Description",
-      "AI Classification",
-      "Inquiry Status",
-      "AI Validation Notes"
+      "Submission ID",
+      "Date and time",
+      "Full name",
+      "Email address",
+      "Phone number",
+      "Inquiry type",
+      "Subject",
+      "Message",
+      "Submission status"
     ];
 
     sheet.appendRow(headers);
@@ -426,27 +431,25 @@ function getOrCreateInquirySheet() {
     // Style the header row
     const headerRange = sheet.getRange(1, 1, 1, headers.length);
     headerRange.setFontWeight("bold");
-    headerRange.setBackground("#0C0C11"); // Portfolio theme surface
-    headerRange.setFontColor("#FAF9FC");  // Portfolio text primary
+    headerRange.setBackground("#0C0C11");
+    headerRange.setFontColor("#FAF9FC");
     headerRange.setFontFamily("Arial");
     headerRange.setFontSize(10);
     headerRange.setWrap(true);
     headerRange.setVerticalAlignment("middle");
     headerRange.setHorizontalAlignment("center");
 
-    // Freeze header row
     sheet.setFrozenRows(1);
 
-    // Column widths for easy reading
-    sheet.setColumnWidth(1, 175); // Timestamp
-    sheet.setColumnWidth(2, 160); // Name
-    sheet.setColumnWidth(3, 210); // Email
-    sheet.setColumnWidth(4, 170); // Category
-    sheet.setColumnWidth(5, 130); // Budget
-    sheet.setColumnWidth(6, 380); // Description
-    sheet.setColumnWidth(7, 140); // AI Result
-    sheet.setColumnWidth(8, 120); // Status
-    sheet.setColumnWidth(9, 240); // AI Notes
+    sheet.setColumnWidth(1, 155); // Submission ID
+    sheet.setColumnWidth(2, 175); // Date and time
+    sheet.setColumnWidth(3, 170); // Full name
+    sheet.setColumnWidth(4, 210); // Email address
+    sheet.setColumnWidth(5, 145); // Phone number
+    sheet.setColumnWidth(6, 175); // Inquiry type
+    sheet.setColumnWidth(7, 220); // Subject
+    sheet.setColumnWidth(8, 380); // Message
+    sheet.setColumnWidth(9, 130); // Submission status
 
     sheet.setRowHeight(1, 38);
   }

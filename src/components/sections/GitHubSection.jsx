@@ -1,46 +1,40 @@
-import React, { useRef, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RefreshCw, ExternalLink } from "lucide-react";
 import SectionHeader from "../common/SectionHeader";
 import useSectionReveal from "../../hooks/useSectionReveal";
-import { skillCategories, personalInfo } from "../../data/portfolioData";
-
-/* ------------------------------------------------------------------ */
-/*  Seeded pseudo-random — same value every render (no hydration flash) */
-/* ------------------------------------------------------------------ */
-function seededRng(seed) {
-  let s = seed;
-  return () => {
-    s = (s * 1664525 + 1013904223) & 0xffffffff;
-    return (s >>> 0) / 0xffffffff;
-  };
-}
-
-/* Generate a 7-row × 52-col contribution grid of levels 0–4 */
-function buildGrid(seed = 42) {
-  const rng = seededRng(seed);
-  const ROWS = 7;
-  const COLS = 52;
-  return Array.from({ length: ROWS }, () =>
-    Array.from({ length: COLS }, () => {
-      const r = rng();
-      if (r < 0.38) return 0; // empty
-      if (r < 0.60) return 1;
-      if (r < 0.78) return 2;
-      if (r < 0.91) return 3;
-      return 4;
-    })
-  );
-}
+import { skillCategories } from "../../data/portfolioData";
+import { profileConfig } from "../../config/profileConfig";
+import { fetchLiveGithubActivity } from "../../lib/githubApi";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ACTIVITY_LABELS = [
+  "No recorded contributions",
+  "Low activity",
+  "Moderate activity",
+  "High activity",
+  "Peak activity",
+];
 
-/* Gather all skills into two marquee rows */
 function buildMarqueeRows(categories) {
   const all = categories.flatMap((c) => c.skills.map((s) => s.name));
   const mid = Math.ceil(all.length / 2);
   return [all.slice(0, mid), all.slice(mid)];
 }
 
-/* ------------------------------------------------------------------ */
+function formatSyncTime(isoString) {
+  if (!isoString) return "";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(isoString));
+  } catch {
+    return "";
+  }
+}
+
 export default function GitHubSection() {
   const section = useRef(null);
   useSectionReveal(section, ".gh-header-block,.gh-stats", null, {
@@ -56,8 +50,75 @@ export default function GitHubSection() {
     duration: 0.65,
   });
 
-  const grid = useMemo(() => buildGrid(42), []);
   const [row1, row2] = useMemo(() => buildMarqueeRows(skillCategories), []);
+
+  const [githubState, setGithubState] = useState({
+    status: "loading", // 'loading' | 'ready' | 'error'
+    data: null,
+    error: "",
+    refreshing: false,
+  });
+
+  const [hoveredDay, setHoveredDay] = useState(null);
+
+  const loadGithub = useCallback(async ({ forceRefresh = false } = {}) => {
+    setGithubState((prev) => ({
+      ...prev,
+      status: prev.data ? prev.status : "loading",
+      refreshing: Boolean(prev.data),
+      error: "",
+    }));
+
+    try {
+      const payload = await fetchLiveGithubActivity({ forceRefresh });
+      setGithubState({
+        status: "ready",
+        data: payload,
+        error: "",
+        refreshing: false,
+      });
+    } catch (err) {
+      setGithubState((prev) => ({
+        status: prev.data ? "ready" : "error",
+        data: prev.data,
+        error: err?.message || "GitHub activity is temporarily unavailable.",
+        refreshing: false,
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      if (!active) return;
+      await loadGithub({ forceRefresh: false });
+    };
+    init();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadGithub({ forceRefresh: true });
+      }
+    }, profileConfig.githubRefreshIntervalMs);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [loadGithub]);
+
+  const weeks = githubState.data?.calendar?.weeks || [];
+  const rows = useMemo(() => {
+    if (!weeks.length) return [];
+    return Array.from({ length: 7 }, (_, dayIdx) =>
+      weeks.map((week) => week[dayIdx] || null)
+    );
+  }, [weeks]);
+
+  const commits = githubState.data?.commits || [];
+  const profile = githubState.data?.profile || null;
+  const calendar = githubState.data?.calendar || null;
+  const profileUrl = profile?.profileUrl || profileConfig.githubUrl;
 
   return (
     <section
@@ -78,55 +139,218 @@ export default function GitHubSection() {
         />
       </div>
 
-      {/* ---- Contribution calendar ---- */}
-      <div className="gh-grid-wrap">
-        <div className="gh-grid" aria-label="Demonstrative contribution calendar" role="img">
-          <div className="gh-day-labels" aria-hidden="true">
-            {DAYS.map((d) => (
-              <span key={d}>{d}</span>
-            ))}
-          </div>
+      {/* ---- Live profile status bar ---- */}
+      <div className="gh-live-bar">
+        <a
+          href={profileUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="gh-profile-pill"
+        >
+          <span className="gh-live-dot" aria-hidden="true" />
+          <span>@{profile?.login || profileConfig.githubUsername}</span>
+          <ExternalLink size={12} strokeWidth={2} aria-hidden="true" />
+        </a>
 
-          <div className="gh-cells">
-            {grid.map((row, ri) => (
-              <div key={ri} className="gh-row">
-                {row.map((level, ci) => (
-                  <div
-                    key={ci}
-                    className={`gh-cell gh-cell--l${level}`}
-                    aria-hidden="true"
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
+        <div className="gh-sync-meta">
+          {githubState.data?.fetchedAt && (
+            <span className="gh-sync-time">
+              Synced {formatSyncTime(githubState.data.fetchedAt)}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => loadGithub({ forceRefresh: true })}
+            disabled={githubState.status === "loading" || githubState.refreshing}
+            className="gh-refresh-btn"
+            aria-label="Refresh live GitHub calendar"
+          >
+            <RefreshCw
+              size={12}
+              strokeWidth={2}
+              className={
+                githubState.status === "loading" || githubState.refreshing
+                  ? "gh-spin"
+                  : ""
+              }
+              aria-hidden="true"
+            />
+            <span>
+              {githubState.refreshing || githubState.status === "loading"
+                ? "Syncing..."
+                : "Refresh"}
+            </span>
+          </button>
         </div>
-
-        <p className="gh-grid-note">
-          Demonstrative timeline — illustrative only.
-        </p>
       </div>
 
-      {/* ---- Stats strip ---- */}
+      {/* ---- Live Contribution calendar ---- */}
+      <div className="gh-grid-wrap">
+        {githubState.status === "loading" && !rows.length ? (
+          <div
+            className="gh-grid gh-grid--skeleton"
+            aria-label="Loading live GitHub contribution calendar"
+            role="status"
+          >
+            <div className="gh-day-labels" aria-hidden="true">
+              {DAYS.map((d) => (
+                <span key={d}>{d}</span>
+              ))}
+            </div>
+            <div className="gh-cells">
+              {Array.from({ length: 7 }).map((_, ri) => (
+                <div key={ri} className="gh-row">
+                  {Array.from({ length: 53 }).map((__, ci) => (
+                    <div key={ci} className="gh-cell gh-cell--skeleton" />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : rows.length > 0 ? (
+          <a
+            href={profileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="gh-calendar-link"
+            aria-label={`Live GitHub contribution calendar for @${profileConfig.githubUsername} — open profile`}
+          >
+            <div className="gh-grid">
+              <div className="gh-day-labels" aria-hidden="true">
+                {DAYS.map((d) => (
+                  <span key={d}>{d}</span>
+                ))}
+              </div>
+
+              <div className="gh-cells">
+                {rows.map((row, ri) => (
+                  <div key={ri} className="gh-row">
+                    {row.map((cell, ci) =>
+                      cell ? (
+                        <div
+                          key={cell.date}
+                          className={`gh-cell gh-cell--l${cell.level}`}
+                          title={`${cell.date} · ${ACTIVITY_LABELS[cell.level] || "Activity"}`}
+                          onMouseEnter={() => setHoveredDay(cell)}
+                          onMouseLeave={() => setHoveredDay(null)}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <div
+                          key={`empty-${ri}-${ci}`}
+                          className="gh-cell gh-cell--empty"
+                          aria-hidden="true"
+                        />
+                      )
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </a>
+        ) : (
+          <div className="gh-fallback-box" role="status">
+            <p>
+              GitHub live calendar could not be loaded right now
+              {githubState.error ? ` (${githubState.error})` : ""}.
+            </p>
+            <div className="gh-fallback-actions">
+              <button
+                type="button"
+                onClick={() => loadGithub({ forceRefresh: true })}
+                className="gh-refresh-btn"
+              >
+                Retry sync
+              </button>
+              <a
+                href={profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="gh-cta-link"
+              >
+                Open @{profileConfig.githubUsername} on GitHub ↗
+              </a>
+            </div>
+          </div>
+        )}
+
+        <div className="gh-grid-footer">
+          <p className="gh-grid-note">
+            {hoveredDay
+              ? `${hoveredDay.date} — ${ACTIVITY_LABELS[hoveredDay.level] || "Activity"}`
+              : calendar
+                ? `Live GitHub calendar (${calendar.totalContributions} contributions in the last 12 months)`
+                : "Connected directly to GitHub profile"}
+          </p>
+          <div className="gh-legend" aria-hidden="true">
+            <span>Less</span>
+            <i className="gh-cell gh-cell--l0" />
+            <i className="gh-cell gh-cell--l1" />
+            <i className="gh-cell gh-cell--l2" />
+            <i className="gh-cell gh-cell--l3" />
+            <i className="gh-cell gh-cell--l4" />
+            <span>More</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ---- Optional configured repositories (hidden when selectedGithubRepos is empty) ---- */}
+      {commits.length > 0 && (
+        <div className="gh-commits-list">
+          {commits.map((item) => (
+            <article key={item.sha + item.repoName} className="gh-commit-card">
+              <div className="gh-commit-head">
+                <span className="gh-commit-repo">{item.repoName}</span>
+                <code className="gh-commit-sha">{item.sha}</code>
+              </div>
+              <p className="gh-commit-msg">&ldquo;{item.message}&rdquo;</p>
+              <div className="gh-commit-meta">
+                <span>{item.author}</span>
+                {item.date && <span>{formatSyncTime(item.date)}</span>}
+              </div>
+              <div className="gh-commit-links">
+                <a href={item.repoUrl} target="_blank" rel="noopener noreferrer">
+                  View Repository ↗
+                </a>
+                <a href={item.commitUrl} target="_blank" rel="noopener noreferrer">
+                  View Commit ↗
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* ---- Live Stats strip ---- */}
       <div className="gh-stats">
         <div className="gh-stat">
-          <span className="gh-stat-value">2,400+</span>
-          <span className="gh-stat-label">Contributions</span>
+          <span className="gh-stat-value">
+            {calendar ? calendar.totalContributions : "—"}
+          </span>
+          <span className="gh-stat-label">Contributions (12 mo)</span>
         </div>
         <div className="gh-stat-divider" aria-hidden="true" />
         <div className="gh-stat">
-          <span className="gh-stat-value">12+</span>
+          <span className="gh-stat-value">
+            {profile ? profile.publicRepos : "—"}
+          </span>
           <span className="gh-stat-label">Public Repos</span>
         </div>
         <div className="gh-stat-divider" aria-hidden="true" />
         <div className="gh-stat">
-          <span className="gh-stat-value">5</span>
-          <span className="gh-stat-label">Skill Areas</span>
+          <span className="gh-stat-value">
+            {calendar ? calendar.activeDays : "—"}
+          </span>
+          <span className="gh-stat-label">Active Days</span>
         </div>
         <div className="gh-stat-divider" aria-hidden="true" />
         <div className="gh-stat">
-          <span className="gh-stat-value">∞</span>
-          <span className="gh-stat-label">Tabs open</span>
+          <span className="gh-stat-value">
+            {calendar ? `${calendar.longestStreak}d` : "5"}
+          </span>
+          <span className="gh-stat-label">
+            {calendar ? "Longest Streak" : "Skill Areas"}
+          </span>
         </div>
       </div>
 
@@ -152,21 +376,20 @@ export default function GitHubSection() {
         </div>
       </div>
 
-      {/* ---- CTA ---- */}
+      {/* ---- Direct GitHub Profile CTA ---- */}
       <div className="gh-cta">
         <p className="gh-cta-note">
-          Metrics shown are illustrative.{" "}
+          Live contributions synced from GitHub.{" "}
           <a
-            href={personalInfo.socials.github}
+            href={profileUrl}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="gh-cta-link"
           >
-            View real activity on GitHub ↗
+            View @{profileConfig.githubUsername} on GitHub ↗
           </a>
         </p>
       </div>
     </section>
   );
 }
-

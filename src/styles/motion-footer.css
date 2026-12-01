@@ -14,10 +14,10 @@
 .footer-text-glow em { font-family:inherit; font-style:italic; background:var(--accent-gradient,linear-gradient(120deg,#FF3CAC 0%,#D946EF 50%,#7928CA 100%)); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; padding-right:.06em; }
 .footer-links { display:flex; flex-direction:column; align-items:center; gap:18px; }
 .footer-primary-links,.footer-secondary-links { display:flex; flex-wrap:wrap; justify-content:center; gap:14px; }
-.footer-glass-pill { display:inline-flex; align-items:center; justify-content:center; gap:28px; min-height:48px; padding:14px 25px; border:1px solid #f7f7f323; border-radius:999px; background:linear-gradient(145deg,#f7f7f30b,#f7f7f303); box-shadow:inset 0 1px 0 #ffffff0b,0 8px 25px #0003; color:var(--paper); font-size:13px; transition:translate .28s ease,border-color .25s,color .25s,background-color .25s,box-shadow .25s; }
-.footer-primary-links .footer-glass-pill { min-width:192px; min-height:58px; }
+.footer-glass-pill { display:inline-flex; align-items:center; justify-content:center; gap:12px; min-height:48px; padding:14px 25px; border:1px solid #f7f7f323; border-radius:999px; background:linear-gradient(145deg,#f7f7f30b,#f7f7f303); box-shadow:inset 0 1px 0 #ffffff0b,0 8px 25px #0003; color:var(--paper); font-size:13px; transition:translate .28s ease,border-color .25s,color .25s,background-color .25s,box-shadow .25s; }
+.footer-primary-links .footer-glass-pill { min-width:192px; min-height:58px; gap:16px; }
 .footer-primary-links .footer-glass-pill > span { font-size:20px; color:var(--accent); }
-.footer-secondary-links .footer-glass-pill { font-size:11px; padding:11px 20px; color:var(--secondary); }
+.footer-secondary-links .footer-glass-pill { font-size:11px; padding:11px 20px; color:var(--secondary); gap:8px; }
 .footer-glass-pill:hover { border-color:rgba(255,60,172,.52); color:var(--paper); background-color:#ffffff08; box-shadow:inset 0 1px 0 #ffffff18,0 10px 28px rgba(121,40,202,.22); }
 .motion-footer-credits.site-footer { position:absolute; bottom:0; left:0; width:100%; background:#080808b3; }
 .motion-footer-credits > a:last-child:hover { color:var(--accent); }
