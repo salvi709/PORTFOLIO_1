@@ -48,7 +48,7 @@ export default function FullScreenWorkDetail({ item, onClose, onSelectNext }) {
     };
   }, [p.id, onClose]);
 
-  const accentColor = isDev ? "#8E7CFF" : "#FF725E";
+  const accentColor = isDev ? "#A855F7" : "#FF3CAC";
   const posterSrc = asset?.image || generateCardPoster(p.id, p.title, p.category, accentColor);
 
   return createPortal(

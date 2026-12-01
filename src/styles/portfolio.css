@@ -8,9 +8,14 @@
   --text-secondary: #c2c2c2;
   --text-muted: #828282;
 
-  --accent-primary: #315BDB;
-  --accent-hover: #4871F7;
-  --accent-light: #A5B8FC;
+  --accent-primary: #FF3CAC;
+  --accent-hover: #F725A5;
+  --accent-light: #F0ABFC;
+  --accent-magenta: #D946EF;
+  --accent-purple: #A855F7;
+  --accent-deep: #7928CA;
+  --accent-violet: #5B21B6;
+  --accent-gradient: linear-gradient(120deg, #FF3CAC 0%, #D946EF 50%, #7928CA 100%);
 
   --border-subtle: rgba(255, 255, 255, 0.09);
   --border-visible: rgba(255, 255, 255, 0.15);
@@ -28,7 +33,7 @@
   --violet-soft: var(--accent-light);
   --line: var(--border-subtle);
   --line-strong: var(--border-visible);
-  --coral: #315BDB;
+  --coral: #A855F7;
   --higher-surface: #181818;
   --quiet: var(--text-muted);
   --accent: var(--accent-primary);

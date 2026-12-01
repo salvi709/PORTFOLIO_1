@@ -322,7 +322,7 @@ export default function TumbleDeckShowcase({
           content: ""; position: absolute; inset: 0; pointer-events: none;
           background: #000; opacity: var(--td-shade, 0);
         }
-        .td-root:focus-visible { box-shadow: inset 0 0 0 2px var(--color-primary, var(--accent, #315bdb)); }
+        .td-root:focus-visible { box-shadow: inset 0 0 0 2px var(--color-primary, var(--accent, #FF3CAC)); }
       `}</style>
       <div ref={sceneRef} className="td-scene">
         {Array.from({ length: pool }, (_, j) => (

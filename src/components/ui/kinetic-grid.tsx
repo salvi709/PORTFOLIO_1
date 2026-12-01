@@ -155,10 +155,10 @@ export default function KineticGrid({
       const theme = {
         default: {
           bg: "#161618",
-          lineActive: { r: 74, g: 158, b: 255, a: 0.9 },
-          nodeActive: { r: 74, g: 158, b: 255, a: 1.0 },
-          glow: "74,158,255",
-          ripple: "100,180,255",
+          lineActive: { r: 255, g: 60, b: 172, a: 0.9 },
+          nodeActive: { r: 217, g: 70, b: 239, a: 1.0 },
+          glow: "255,60,172",
+          ripple: "217,70,239",
         },
         monochrome: {
           bg: "#000000",

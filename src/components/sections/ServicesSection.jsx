@@ -11,6 +11,7 @@ export const services = [
     num: "01",
     shortTitle: "Websites",
     categoryLabel: "01 / WEB ARCHITECTURE",
+    leadHighlight: "Websites",
     name: "Websites & Web Experiences",
     desc: "Landing pages, personal portfolios, business websites and interactive web applications.",
     icon: Code2,
@@ -21,6 +22,7 @@ export const services = [
     num: "02",
     shortTitle: "UI/UX",
     categoryLabel: "02 / INTERFACE DESIGN",
+    leadHighlight: "UI/UX",
     name: "UI/UX & Interface Design",
     desc: "Website interfaces, dashboards, wireframes and interactive prototypes.",
     icon: Palette,
@@ -31,6 +33,7 @@ export const services = [
     num: "03",
     shortTitle: "Video",
     categoryLabel: "03 / MOTION & PACING",
+    leadHighlight: "Visual Storytelling",
     name: "Video & Visual Storytelling",
     desc: "Cinematic editing, promotional videos, short-form content and motion graphics.",
     icon: Video,
@@ -41,6 +44,7 @@ export const services = [
     num: "04",
     shortTitle: "AI & Data",
     categoryLabel: "04 / INTELLIGENT SYSTEMS",
+    leadHighlight: "AI & Data-driven",
     name: "AI & Data-driven Experiences",
     desc: "AI-powered prototypes, intelligent applications and data visualization dashboards.",
     icon: Sparkles,
@@ -300,7 +304,17 @@ export default function ServicesSection() {
                 {/* Main Card Content */}
                 <div className="service-tumble-card__main">
                   <span className="service-tumble-card__eyebrow">{s.categoryLabel}</span>
-                  <h3 className="service-tumble-card__title">{s.name}</h3>
+                  <h3 className="service-tumble-card__title">
+                    {s.leadHighlight && s.name.includes(s.leadHighlight) ? (
+                      <>
+                        {s.name.slice(0, s.name.indexOf(s.leadHighlight))}
+                        <span className="vice-gradient-text">{s.leadHighlight}</span>
+                        {s.name.slice(s.name.indexOf(s.leadHighlight) + s.leadHighlight.length)}
+                      </>
+                    ) : (
+                      s.name
+                    )}
+                  </h3>
                   <p className="service-tumble-card__desc">{s.desc}</p>
                 </div>
 

@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from "react";
  * Editorial Kinetic Background Grid
  * - Visible from page top through the "Also Human" section (#about)
  * - Gradually dissolves after "Also Human" with a smooth ease-out vertical opacity gradient
- * - Gentle, diffused Cobalt Blue (#315BDB) cursor interaction across neighboring grid lines
+ * - Gentle, diffused neon pink-to-purple (#FF3CAC -> #D946EF -> #7928CA) cursor interaction across neighboring grid lines
  * - Continuous radial falloff with no sharp boundaries, no hot clusters, no individual highlighted boxes
  * - Naturally fades out when cursor moves away or rests
  * - Restrained ~5-6px bell-curve warp with smooth recoil
@@ -172,7 +172,7 @@ export default function InteractiveGrid() {
       }
       ctx.stroke();
 
-      // 2. Render gentle, diffused Cobalt Blue accent with continuous radial falloff
+      // 2. Render gentle, diffused Neon Pink -> Magenta -> Purple accent with continuous radial falloff
       if (media.matches && cursorAlpha > 0.008 && mouse.x > -500 && mouse.y > -500) {
         const minCol = Math.max(0, Math.floor((mouse.x - INFLUENCE_RADIUS) / cellW));
         const maxCol = Math.min(cols - 1, Math.ceil((mouse.x + INFLUENCE_RADIUS) / cellW));
@@ -202,17 +202,16 @@ export default function InteractiveGrid() {
           INFLUENCE_RADIUS
         );
 
-        // Cobalt Blue: #315BDB (49, 91, 219)
-        // Soft maximum intensity (~0.28-0.32) distributed evenly across surrounding lines
-        const maxIntensity = isLight ? 0.28 : 0.32;
+        // Vice City Neon Pink (#FF3CAC) -> Magenta (#D946EF) -> Deep Purple (#7928CA)
+        const maxIntensity = isLight ? 0.28 : 0.34;
         const a0 = maxIntensity * cursorAlpha;
 
-        grad.addColorStop(0, `rgba(49, 91, 219, ${a0.toFixed(3)})`);
-        grad.addColorStop(0.25, `rgba(49, 91, 219, ${(a0 * 0.80).toFixed(3)})`);
-        grad.addColorStop(0.50, `rgba(49, 91, 219, ${(a0 * 0.48).toFixed(3)})`);
-        grad.addColorStop(0.75, `rgba(49, 91, 219, ${(a0 * 0.20).toFixed(3)})`);
-        grad.addColorStop(0.92, `rgba(49, 91, 219, ${(a0 * 0.05).toFixed(3)})`);
-        grad.addColorStop(1, "rgba(49, 91, 219, 0)");
+        grad.addColorStop(0, `rgba(255, 60, 172, ${a0.toFixed(3)})`);
+        grad.addColorStop(0.25, `rgba(247, 37, 165, ${(a0 * 0.82).toFixed(3)})`);
+        grad.addColorStop(0.50, `rgba(217, 70, 239, ${(a0 * 0.52).toFixed(3)})`);
+        grad.addColorStop(0.75, `rgba(168, 85, 247, ${(a0 * 0.24).toFixed(3)})`);
+        grad.addColorStop(0.92, `rgba(121, 40, 202, ${(a0 * 0.06).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(121, 40, 202, 0)");
 
         ctx.strokeStyle = grad;
         ctx.lineWidth = 0.85;
@@ -220,7 +219,7 @@ export default function InteractiveGrid() {
       }
 
       // 3. Render subtle landmark module dots
-      const dotColor = isLight ? "rgba(49, 91, 219, 0.15)" : "rgba(49, 91, 219, 0.22)";
+      const dotColor = isLight ? "rgba(217, 70, 239, 0.16)" : "rgba(255, 60, 172, 0.22)";
       ctx.fillStyle = dotColor;
       ctx.beginPath();
       for (let r = 0; r < rows; r += 4) {
@@ -237,7 +236,7 @@ export default function InteractiveGrid() {
         if (rip.radius > 0) {
           ctx.beginPath();
           ctx.arc(rip.x, rip.y, rip.radius, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(49, 91, 219, ${(rip.opacity * 0.15).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(217, 70, 239, ${(rip.opacity * 0.18).toFixed(3)})`;
           ctx.lineWidth = 0.8;
           ctx.stroke();
         }

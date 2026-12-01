@@ -9,7 +9,7 @@ export default function MarqueeMerge() {
       <div className="marquee-strip merge-create" aria-hidden="true"><div className="marquee-track create-track">{Array.from({ length: 12 }, (_, i) => <span key={i}>CREATE <i>•</i> </span>)}</div></div>
       <span className="merge-cross" aria-hidden="true">×</span>
       <p className="merge-line">
-        <em>That's where I like to work.</em>
+        <em>That's <span className="vice-gradient-text">where I like to work.</span></em>
         <span className="merge-microcopy">Two personalities. One browser tab.</span>
       </p>
     </section>

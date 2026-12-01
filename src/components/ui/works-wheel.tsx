@@ -361,12 +361,20 @@ export function WorksWheel({
       {/* Ring Title (Center) */}
       <div
         ref={labelRef}
-        className="pointer-events-none absolute inset-0 grid place-items-center tracking-tight font-display font-normal text-offwhite uppercase text-center px-4"
+        className="pointer-events-none absolute inset-0 grid place-items-center tracking-tight font-display font-bold text-offwhite uppercase text-center px-4"
         style={{ fontSize: Math.max(20, metrics.title) }}
       >
         <div>
-          <span className="block text-offwhite drop-shadow-md">{label}</span>
-          <span className="block font-accent text-lavender-soft lowercase text-[0.42em] tracking-normal font-normal mt-1">
+          <span className="block text-offwhite drop-shadow-md">
+            {label === "SELECTED WORK" ? (
+              <>
+                SELECTED <span className="vice-gradient-text">WORK</span>
+              </>
+            ) : (
+              label
+            )}
+          </span>
+          <span className="block font-accent text-lavender-soft lowercase text-[0.42em] tracking-normal font-medium mt-1">
             scroll to explore my work
           </span>
         </div>
@@ -378,16 +386,16 @@ export function WorksWheel({
         className="wheel-active-title pointer-events-none absolute top-1/2 left-[3%] -translate-y-1/2 tracking-tight opacity-0 max-w-[32%] z-10"
       >
         <div className="space-y-1">
-          <span className="font-tech text-xs text-lavender-soft tracking-widest uppercase block">
+          <span className="font-tech text-xs vice-gradient-text font-semibold tracking-widest uppercase block">
             {activeItem?.category || "SELECTED WORK"}
           </span>
           <h3
-            className="font-display font-normal text-offwhite uppercase leading-none drop-shadow"
+            className="font-display font-bold text-offwhite uppercase leading-none drop-shadow"
             style={{ fontSize: Math.max(34, Math.min(64, stage.w * .04)) }}
           >
             {activeItem?.title}
           </h3>
-          <p className="font-accent text-sm sm:text-base text-lavender-soft opacity-80 pt-1">
+          <p className="font-accent text-sm sm:text-base vice-gradient-text font-semibold pt-1">
             Explore the project ↗
           </p>
         </div>

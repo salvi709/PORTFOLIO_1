@@ -4,9 +4,9 @@
 .questions-intro { color:var(--secondary); font-size:13px; margin-bottom:42px; }
 .question-item { border-top:1px solid var(--line); }
 .question-item:last-child { border-bottom:1px solid var(--line); }
-.question-item h3 { margin:0; font-weight:400; }
-.question-item h3 button { display:grid; grid-template-columns:40px 1fr 22px; align-items:center; gap:20px; width:100%; padding:27px 0; background:none; border:0; color:var(--paper); text-align:left; font:400 clamp(18px,2vw,25px)/1.4 var(--font-body); }
-.question-index { color:var(--muted); font:400 10px var(--font-body); }
+.question-item h3 { margin:0; font-weight:600; }
+.question-item h3 button { display:grid; grid-template-columns:40px 1fr 22px; align-items:center; gap:20px; width:100%; padding:27px 0; background:none; border:0; color:var(--paper); text-align:left; font:600 clamp(18px,2vw,25px)/1.4 var(--font-body); }
+.question-index { font:700 11px var(--font-body); background:var(--accent-gradient); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; }
 .question-sign { width:16px; height:16px; position:relative; justify-self:end; color:var(--muted); }
 .question-sign::before,.question-sign::after { content:""; position:absolute; top:7px; left:0; width:16px; height:1px; background:currentColor; }
 .question-sign::after { transform:rotate(90deg); transition:transform .3s; }
@@ -54,14 +54,14 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .ai-status-indicator.relevant {
-  color: #a5b8fc;
-  background: rgba(49, 91, 219, 0.09);
-  border: 1px solid rgba(49, 91, 219, 0.28);
+  color: #F0ABFC;
+  background: rgba(255, 60, 172, 0.10);
+  border: 1px solid rgba(217, 70, 239, 0.32);
 }
 .ai-status-indicator.needs-clarification {
-  color: #e0e7ff;
-  background: rgba(49, 91, 219, 0.12);
-  border: 1px solid rgba(49, 91, 219, 0.35);
+  color: #FCE7F3;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.38);
 }
 .ai-status-indicator.spam {
   color: #fca5a5;
@@ -81,8 +81,8 @@
   animation: fadeIn 0.3s ease;
 }
 .ai-feedback-box.clarification {
-  border-color: rgba(49, 91, 219, 0.35);
-  background: rgba(49, 91, 219, 0.04);
+  border-color: rgba(217, 70, 239, 0.35);
+  background: rgba(121, 40, 202, 0.06);
 }
 .ai-feedback-box.warning {
   border-color: rgba(239, 68, 68, 0.3);
@@ -140,12 +140,12 @@
   cursor: not-allowed;
 }
 .ai-btn-sm.primary {
-  background: rgba(49, 91, 219, 0.2);
-  border-color: rgba(49, 91, 219, 0.5);
-  color: #e0e7ff;
+  background: linear-gradient(120deg, rgba(255, 60, 172, 0.22), rgba(121, 40, 202, 0.26));
+  border-color: rgba(217, 70, 239, 0.52);
+  color: #FCE7F3;
 }
 .ai-btn-sm.primary:hover:not(:disabled) {
-  background: rgba(49, 91, 219, 0.35);
+  background: linear-gradient(120deg, rgba(255, 60, 172, 0.36), rgba(121, 40, 202, 0.4));
   border-color: var(--accent);
 }
 
@@ -159,8 +159,8 @@
   animation: fadeIn 0.3s ease;
 }
 .contact-result-card.success {
-  border-color: rgba(49, 91, 219, 0.45);
-  background: linear-gradient(180deg, rgba(49, 91, 219, 0.06), var(--surface));
+  border-color: rgba(255, 60, 172, 0.45);
+  background: linear-gradient(160deg, rgba(255, 60, 172, 0.08), rgba(121, 40, 202, 0.05) 45%, var(--surface));
 }
 .contact-result-card.error {
   border-color: rgba(239, 68, 68, 0.35);
@@ -168,10 +168,16 @@
 }
 .contact-result-heading {
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: 26px;
+  font-weight: 700;
   letter-spacing: -0.02em;
   margin-bottom: 8px;
-  color: var(--paper);
+  background: var(--accent-gradient, linear-gradient(120deg, #FF3CAC 0%, #D946EF 50%, #7928CA 100%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  width: fit-content;
 }
 .contact-result-body {
   font-size: 13px;
@@ -294,8 +300,13 @@
 .work-evidence-badge {
   display: inline-block;
   margin-left: 14px;
-  font: italic 400 14px var(--font-display);
-  color: var(--accent);
+  font: italic 700 15px var(--font-display);
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  padding-right: 0.08em;
   letter-spacing: 0.01em;
   text-transform: none;
 }
@@ -318,8 +329,14 @@
 }
 
 .explore-rabbit-sub {
-  font: italic 400 19px/1.4 var(--font-display);
-  color: var(--accent);
+  font: italic 700 20px/1.4 var(--font-display);
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  padding-right: 0.08em;
+  width: fit-content;
   margin-top: 8px;
   letter-spacing: 0.01em;
 }

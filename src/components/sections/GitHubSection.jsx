@@ -43,7 +43,18 @@ function buildMarqueeRows(categories) {
 /* ------------------------------------------------------------------ */
 export default function GitHubSection() {
   const section = useRef(null);
-  useSectionReveal(section, ".gh-header-block,.gh-grid-wrap,.gh-stats,.gh-marquee-wrap,.gh-cta");
+  useSectionReveal(section, ".gh-header-block,.gh-stats", null, {
+    baseDelay: 0.05,
+    stagger: 0.055,
+    y: 14,
+    duration: 0.6,
+  });
+  useSectionReveal(section, ".gh-grid-wrap,.gh-marquee-wrap,.gh-cta", null, {
+    baseDelay: 0.15,
+    stagger: 0.055,
+    y: 16,
+    duration: 0.65,
+  });
 
   const grid = useMemo(() => buildGrid(42), []);
   const [row1, row2] = useMemo(() => buildMarqueeRows(skillCategories), []);
@@ -60,7 +71,9 @@ export default function GitHubSection() {
           number="09"
           category="GITHUB ACTIVITY / BEHIND THE COMMITS"
           title="A LOT HAPPENS"
+          highlightWords={["HAPPENS"]}
           accentWord="behind the commits."
+          subtitleHighlight="the commits."
           animate
         />
       </div>

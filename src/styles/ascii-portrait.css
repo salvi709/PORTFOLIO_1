@@ -1,0 +1,75 @@
+/* ============================================================
+   Interactive Cursor-Following ASCII Portrait Overlay
+   Overlays existing portrait-about.jpg inside AboutSection (.portrait-mat)
+   ============================================================ */
+
+.portrait-mat {
+  isolation: isolate;
+  touch-action: pan-y;
+}
+
+.portrait-mat::before {
+  z-index: 3 !important;
+}
+
+.portrait-mat--interactive {
+  cursor: crosshair;
+}
+
+.portrait-mat--interactive img,
+.portrait:hover .portrait-mat--interactive img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: none;
+  transition: filter 0.8s ease;
+}
+
+.ascii-portrait-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  display: block;
+}
+
+/* Subtle screen-reader-safe touch hint shown only on coarse pointers before interaction */
+.ascii-touch-cue {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 4;
+  pointer-events: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-light, #F0ABFC);
+  background: rgba(8, 8, 12, 0.72);
+  padding: 4px 8px;
+  border-radius: 3px;
+  border: 1px solid rgba(217, 70, 239, 0.28);
+  opacity: 0.85;
+  transition: opacity 0.25s ease;
+}
+
+.ascii-touch-cue--hidden {
+  opacity: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ascii-touch-cue {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ascii-touch-cue {
+    transition: none;
+  }
+}

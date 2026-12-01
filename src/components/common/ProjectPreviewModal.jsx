@@ -76,7 +76,7 @@ export default function ProjectPreviewModal({ item, onClose, onSelectNext }) {
     return () => context.revert();
   }, [p.id]);
 
-  const accentColor = "#315BDB";
+  const accentColor = "#FF3CAC";
   const fallbackPoster = generateCardPoster(p.id, p.title, p.category, accentColor);
   const posterSrc = mediaFailed ? fallbackPoster : asset?.image || fallbackPoster;
 

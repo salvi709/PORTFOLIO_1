@@ -18,7 +18,7 @@ export default function QuestionsSection() {
   const root = useRef(null);
   useContentRefresh(root);
   return <section id="questions" ref={root} className="portfolio-section questions-section" data-story-extra>
-    <SectionHeader number="11" category="7 QUESTIONS // BEFORE YOU ASK" title="YOU HAVE QUESTIONS." accentWord="I have questionable answers." />
+    <SectionHeader number="11" category="7 QUESTIONS // BEFORE YOU ASK" title="YOU HAVE QUESTIONS." highlightWords={["QUESTIONS."]} accentWord="I have questionable answers." subtitleHighlight="questionable answers." />
     <p className="questions-intro">Seven answers. Suspiciously few tangents.</p>
     <div className="question-list">
       {questions.map(([question, answer], i) => <div className="question-item" key={question} data-open={open === i}>

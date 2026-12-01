@@ -76,7 +76,7 @@ export function CinematicFooter() {
         </div>
 
         <div className="footer-center">
-          <p className="eyebrow footer-reveal">THE NEXT GOOD IDEA STARTS WITH A CONVERSATION.</p>
+          <p className="eyebrow footer-reveal">THE NEXT GOOD IDEA STARTS WITH A <span className="vice-gradient-text">CONVERSATION.</span></p>
           <h2 className="footer-text-glow footer-reveal">Let's build<br /><em>what's next.</em></h2>
           <div className="footer-links footer-reveal">
             <div className="footer-primary-links">

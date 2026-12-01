@@ -69,7 +69,7 @@ export default function SelectedWork({ embedded = false, controller, progressSou
     <section id="work" ref={sectionRef} data-embedded={embedded} className={`selected-work ${cinematic ? "wheel-mode" : "list-mode"} ${embedded ? "embedded-work" : ""}`}>
       <div ref={stageRef} className="work-stage">
         <div className="work-heading">
-          <SectionHeader animate={!cinematic} number="01" category="SELECTED PROJECTS & EXPERIMENTS" title="OFF THE PAGE." accentWord="Ideas are much easier to explain once they exist." />
+          <SectionHeader animate={!cinematic} number="01" category="SELECTED PROJECTS & EXPERIMENTS" title="OFF THE PAGE." highlightWords={["PAGE."]} accentWord="Ideas are much easier to explain once they exist." subtitleHighlight="once they exist." />
           <span className="work-count">BUILD × CREATE <i /> 07 SELECTED PIECES <span className="work-evidence-badge">Evidence that I actually finish things.</span></span>
         </div>
         {cinematic ? (
@@ -83,7 +83,7 @@ export default function SelectedWork({ embedded = false, controller, progressSou
             {items.map((item, i) => (
               <button key={item.id} id={i === 1 ? "edits" : undefined} className="work-list-card" onClick={item.onClick}>
                 <div className="work-cover"><img src={item.image} alt="" loading="lazy" width="720" height="500" onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = item.fallback; }} /><span>Explore project ↗</span></div>
-                <div className="work-caption"><span className="work-index">0{i + 1}</span><div><p>{item.category}</p><h3>{item.title}</h3></div><span aria-hidden="true">↗</span></div>
+                <div className="work-caption"><span className="work-index vice-gradient-text">0{i + 1}</span><div><p>{item.category}</p><h3>{item.title}</h3></div><span className="vice-gradient-text" aria-hidden="true">↗</span></div>
               </button>
             ))}
           </div>

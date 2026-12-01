@@ -19,11 +19,11 @@ export default function SceneCreate() {
         </h2>
         <span className="microcopy-tag">One more cut. Famous last words.</span>
         <em className="story-accent">
-          A rhythm. A feeling. A story.
+          A rhythm. A feeling. <span className="vice-gradient-text">A story.</span>
         </em>
         <p>
-          A cut in the right place. An interface that feels natural. I use
-          design and motion to give an idea its own voice.
+          A cut in the right place. An interface that feels natural. I use{" "}
+          <span className="vice-gradient-text">design and motion</span> to give an idea its <span className="vice-gradient-text">own voice</span>.
         </p>
         <div className="discipline-line">
           EDITING / MOTION / UI &amp; UX / STORYTELLING

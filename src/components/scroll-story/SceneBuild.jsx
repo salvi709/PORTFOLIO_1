@@ -15,11 +15,11 @@ export default function SceneBuild() {
         </h2>
         <span className="microcopy-tag">It worked on localhost. That's a start.</span>
         <em className="story-accent">
-          Ideas, made useful.
+          Ideas, <span className="vice-gradient-text">made useful.</span>
         </em>
         <p>
-          From a blank editor to something you can use. I build products,
-          explore data, and make room for a little intelligence.
+          From a blank editor to something you can use. I <span className="vice-gradient-text">build products</span>,
+          explore data, and make room for a <span className="vice-gradient-text">little intelligence</span>.
         </p>
         <div className="discipline-line">
           DEVELOPMENT / AI / DATA / PRODUCTS

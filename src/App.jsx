@@ -5,6 +5,7 @@ import InteractiveGrid from "./components/common/InteractiveGrid";
 import NoiseOverlay from "./components/common/NoiseOverlay";
 import Navbar from "./components/navbar/Navbar";
 import ScrollStory from "./components/scroll-story/ScrollStory";
+import JourneyExe from "./components/sections/JourneyExe";
 import ServicesSection from "./components/sections/ServicesSection";
 import AboutSection from "./components/sections/AboutSection";
 import SkillsSection from "./components/sections/SkillsSection";
@@ -15,12 +16,15 @@ import ContactSection from "./components/sections/ContactSection";
 import "./styles/personality.css";
 import "./styles/services.css";
 import "./styles/github-section.css";
+import "./styles/scroll-reveal.css";
 import Footer from "./components/footer/Footer";
 import useWheelSensitivity from "./hooks/useWheelSensitivity";
+import useTypographyScrollReveal from "./hooks/useTypographyScrollReveal";
 import EntryTransition from "./components/common/EntryTransition";
 
 export default function App() {
   useWheelSensitivity();
+  useTypographyScrollReveal();
   return (
     <CursorProvider>
       <div id="bg-underlay" className="bg-underlay" aria-hidden="true" />
@@ -34,6 +38,7 @@ export default function App() {
       <Navbar />
       <main>
         <ScrollStory />
+        <JourneyExe />
         <ServicesSection />
         <AboutSection />
         <SkillsSection />

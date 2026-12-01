@@ -86,7 +86,7 @@ export default function EditorialHero({ videoController }) {
         <p className="eyebrow hero-meta">INDEPENDENT MIND. CONNECTED DISCIPLINES.</p>
         <h1>Sarthak<br /><em>Salvi.</em></h1>
         <div className="hero-support">
-          <p className="hero-tagline">A mind for building.<br /><em>An eye for the story.</em></p>
+          <p className="hero-tagline">A mind for building.<br /><em>An eye for <span className="vice-gradient-text">the story.</span></em></p>
           <a className="text-link hero-link" href="#work">Selected work <span>↗</span></a>
         </div>
       </div>
@@ -109,7 +109,7 @@ export default function EditorialHero({ videoController }) {
         <div className="fragment-surface"><span className="fragment-label">02 / UI & UX</span><div className="wireframe"><i /><span /><b>↗</b></div><small>Clarity, by design.</small></div>
       </div>
       <div className="hero-fragment fragment-product" aria-hidden="true">
-        <div className="fragment-surface"><div className="fragment-browser"><i /><i /><i /><span>splitzy.app</span></div><div className="fragment-product-body"><span className="fragment-label">SHARED EXPENSES</span><strong>Less math.<br /><em>More memories.</em></strong><div className="fragment-balance">Splitzy <span>↗</span></div></div></div>
+        <div className="fragment-surface"><div className="fragment-browser"><i /><i /><i /><span>splitzy.app</span></div><div className="fragment-product-body"><span className="fragment-label">SHARED EXPENSES</span><strong>Less math.<br /><em className="vice-gradient-text">More memories.</em></strong><div className="fragment-balance">Splitzy <span>↗</span></div></div></div>
       </div>
       <div className="hero-fragment fragment-data" aria-hidden="true">
         <div className="fragment-surface"><span className="fragment-label">03 / AI + DATA</span><span className="fragment-data-name">Trade Quest</span><svg viewBox="0 0 180 48"><path d="M1 43 25 30 49 37 75 17 100 25 132 6 154 12 179 1" /></svg></div>

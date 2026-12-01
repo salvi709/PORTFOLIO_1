@@ -22,8 +22,8 @@ body {
   background: #080808;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1C1C26;
+  background: #2A183B;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #315BDB;
+  background: #FF3CAC;
 }

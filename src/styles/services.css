@@ -20,7 +20,7 @@
   flex-direction: column;
   justify-content: space-between;
   padding: clamp(1rem, 2.5vh, 2.25rem) clamp(1.5rem, 5vw, 4rem);
-  background: radial-gradient(circle at 50% 28%, rgba(49, 91, 219, 0.07) 0%, transparent 68%),
+  background: radial-gradient(circle at 50% 28%, rgba(255, 60, 172, 0.08) 0%, rgba(121, 40, 202, 0.04) 40%, transparent 68%),
               radial-gradient(circle at 80% 80%, rgba(255, 255, 255, 0.01) 0%, transparent 50%),
               var(--ink, #030303);
   box-sizing: border-box;
@@ -44,7 +44,9 @@
 }
 
 .services-header-wrap .section-heading h2 {
-  font-size: clamp(1.8rem, 3.2vw, 2.8rem);
+  font-size: clamp(2.25rem, 3.8vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1.02;
 }
 
 /* ---- Stage Navigation Step Pills ---- */
@@ -92,13 +94,17 @@
 
 .services-pill--active {
   color: var(--paper, #FAF9FC);
-  background: color-mix(in srgb, var(--accent, #315bdb) 18%, rgba(255, 255, 255, 0.04));
-  border-color: color-mix(in srgb, var(--accent, #315bdb) 45%, transparent);
-  box-shadow: 0 0 16px rgba(49, 91, 219, 0.25);
+  background: linear-gradient(120deg, rgba(255, 60, 172, 0.2), rgba(121, 40, 202, 0.16));
+  border-color: rgba(217, 70, 239, 0.52);
+  box-shadow: 0 0 18px rgba(255, 60, 172, 0.25);
 }
 
 .services-pill--active .services-pill__num {
-  color: var(--accent-light, #A5B8FC);
+  background: var(--accent-gradient, linear-gradient(120deg, #FF3CAC 0%, #D946EF 50%, #7928CA 100%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   opacity: 1;
 }
 
@@ -145,13 +151,13 @@
 
 .service-tumble-card:focus-visible,
 .service-tumble-card:hover {
-  border-color: color-mix(in srgb, var(--accent, #315bdb) 35%, rgba(255, 255, 255, 0.15));
+  border-color: color-mix(in srgb, var(--accent, #FF3CAC) 42%, rgba(255, 255, 255, 0.15));
 }
 
 .service-tumble-card--active {
-  border-color: color-mix(in srgb, var(--accent, #315bdb) 45%, rgba(255, 255, 255, 0.18));
+  border-color: color-mix(in srgb, var(--accent-magenta, #D946EF) 52%, rgba(255, 255, 255, 0.18));
   box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.95),
-              0 0 35px -5px rgba(49, 91, 219, 0.22),
+              0 0 36px -5px rgba(255, 60, 172, 0.22),
               inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
@@ -191,7 +197,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent, #315bdb);
+  background: var(--accent, #FF3CAC);
 }
 
 .service-tumble-card__card-label {
@@ -218,7 +224,7 @@
 }
 
 .service-tumble-card__icon {
-  color: var(--accent-light, #A5B8FC);
+  color: var(--accent-light, #F0ABFC);
 }
 
 .service-tumble-card__arrow {
@@ -228,7 +234,7 @@
 
 .service-tumble-card:hover .service-tumble-card__arrow {
   transform: translate(2px, -2px);
-  color: var(--accent-light, #A5B8FC);
+  color: var(--accent-light, #F0ABFC);
 }
 
 /* ---- Card Body ---- */
@@ -246,13 +252,18 @@
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent, #315bdb);
+  width: fit-content;
+  background: var(--accent-gradient, linear-gradient(120deg, #FF3CAC 0%, #D946EF 50%, #7928CA 100%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
 .service-tumble-card__title {
   font-family: var(--font-body, "Manrope", sans-serif);
   font-size: clamp(1.2rem, 1.9vw, 1.7rem);
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: -0.025em;
   color: var(--paper, #FAF9FC);
   margin: 0;
@@ -360,7 +371,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent, #315bdb);
+  background: var(--accent, #FF3CAC);
   animation: servicesHintPulse 2s infinite ease-in-out;
 }
 
@@ -387,7 +398,7 @@
 
 .services-hint-progress-bar {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent, #315bdb), var(--accent-light, #A5B8FC));
+  background: var(--accent-gradient, linear-gradient(120deg, #FF3CAC 0%, #D946EF 50%, #7928CA 100%));
   border-radius: 999px;
   transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -407,7 +418,7 @@
 
 .services-next-link:hover {
   opacity: 1;
-  color: var(--accent-light, #A5B8FC);
+  color: var(--accent-light, #F0ABFC);
 }
 
 /* ============================================================
@@ -426,7 +437,7 @@
   }
 
   .services-header-wrap .section-heading h2 {
-    font-size: clamp(1.6rem, 2.8vw, 2.3rem);
+    font-size: clamp(1.9rem, 4.2vw, 2.65rem);
   }
 
   .services-nav-pills {
@@ -460,6 +471,10 @@
 @media (max-width: 600px) {
   .services-stage {
     padding: 0.9rem 0.9rem 0.6rem;
+  }
+
+  .services-header-wrap .section-heading h2 {
+    font-size: clamp(1.75rem, 7vw, 2.15rem);
   }
 
   .services-nav-pills {

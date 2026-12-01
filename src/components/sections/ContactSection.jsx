@@ -23,7 +23,9 @@ export default function ContactSection() {
         number="12"
         category="CONTACT / OPEN TO A GOOD WHAT-IF"
         title="ODD IDEA?"
+        highlightWords={["IDEA?"]}
         accentWord="Send the idea. We'll figure out the chaos."
+        subtitleHighlight="figure out the chaos."
       />
       <ContactForm />
       <div className="contact-line">

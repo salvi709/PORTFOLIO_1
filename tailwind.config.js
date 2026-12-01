@@ -19,19 +19,19 @@ export default {
           faint: "#555550",
         },
         lavender: {
-          electric: "#315BDB", // Cobalt Blue primary accent
-          bright: "#4871F7",   // Cobalt Blue hover
-          soft: "#A5B8FC",     // Cobalt Blue light
-          deep: "#2444A8",
-          glow: "#102366",
+          electric: "#FF3CAC", // Neon Pink primary accent
+          bright: "#F725A5",   // Vibrant Pink hover
+          soft: "#F0ABFC",     // Soft Orchid/Magenta light
+          deep: "#7928CA",     // Deep Purple
+          glow: "#5B21B6",     // Violet glow
         },
         coral: {
-          DEFAULT: "#315BDB",
-          glow: "#4871F7",
+          DEFAULT: "#D946EF",  // Magenta secondary accent
+          glow: "#A855F7",     // Electric Purple
         },
         darkborder: "rgba(255, 255, 255, 0.09)", // --border-subtle
         strongborder: "rgba(255, 255, 255, 0.15)", // --border-visible
-        glowborder: "rgba(49, 91, 219, 0.35)",
+        glowborder: "rgba(255, 60, 172, 0.38)",
       },
       fontFamily: {
         sans: ["Manrope", "system-ui", "-apple-system", "sans-serif"],
@@ -50,7 +50,7 @@ export default {
         widest: "0.25em",
       },
       boxShadow: {
-        glow: "0 0 25px rgba(49, 91, 219, 0.22)",
+        glow: "0 0 25px rgba(255, 60, 172, 0.25)",
       },
       keyframes: {
         float: {

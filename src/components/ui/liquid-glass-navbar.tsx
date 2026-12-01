@@ -31,7 +31,7 @@ export type LiquidNavbarProps = {
   onChange?: (index: number, item: LiquidNavItem) => void
   /** "light" water for bright backgrounds, "dark" for dark ones */
   tone?: "light" | "dark"
-  /** 0 = monochrome (hero), 1 = full cobalt blue */
+  /** 0 = monochrome (hero), 1 = full neon pink-to-purple */
   accentProgress?: number
   /** icons only */
   compact?: boolean
@@ -103,7 +103,7 @@ const NIMBUS_CSS = `
   background:var(--n-tint);
   -webkit-backdrop-filter:blur(14px) saturate(1.3) brightness(1.05);
   backdrop-filter:blur(14px) saturate(1.3) brightness(1.05);
-  box-shadow:inset 0 1px 1px var(--n-rim),inset 0 0 0 1px rgba(255,255,255,.16),0 12px 30px -12px rgba(0,40,90,.32);
+  box-shadow:inset 0 1px 1px var(--n-rim),inset 0 0 0 1px rgba(255,255,255,.16),0 12px 30px -12px rgba(91,33,182,.32);
   border:1px solid rgba(255,255,255,.2);
 }
 .nimbus-nav[data-tone="dark"] .nimbus-glass{
@@ -133,11 +133,11 @@ const NIMBUS_CSS = `
   pointer-events:none;
   box-sizing:border-box;
   will-change:transform,width;
-  border:1.5px solid color-mix(in srgb, rgba(49,91,219,0.9) calc(var(--accent-mix, 1) * 100%), rgba(20,24,35,0.85));
-  box-shadow:0 0 0 1px color-mix(in srgb, rgba(49,91,219,0.35) calc(var(--accent-mix, 1) * 100%), rgba(0,0,0,0.18)),
-             0 0 16px color-mix(in srgb, rgba(49,91,219,0.45) calc(var(--accent-mix, 1) * 100%), rgba(0,0,0,0.08)),
-             inset 0 0 8px color-mix(in srgb, rgba(49,91,219,0.2) calc(var(--accent-mix, 1) * 100%), rgba(0,0,0,0.05));
-  background-color:color-mix(in srgb, rgba(49,91,219,0.14) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.55));
+  border:1.5px solid color-mix(in srgb, rgba(255,60,172,0.9) calc(var(--accent-mix, 1) * 100%), rgba(20,24,35,0.85));
+  box-shadow:0 0 0 1px color-mix(in srgb, rgba(217,70,239,0.38) calc(var(--accent-mix, 1) * 100%), rgba(0,0,0,0.18)),
+             0 0 16px color-mix(in srgb, rgba(255,60,172,0.45) calc(var(--accent-mix, 1) * 100%), rgba(0,0,0,0.08)),
+             inset 0 0 8px color-mix(in srgb, rgba(168,85,247,0.22) calc(var(--accent-mix, 1) * 100%), rgba(0,0,0,0.05));
+  background-color:color-mix(in srgb, rgba(255,60,172,0.14) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.55));
   backdrop-filter:blur(8px);
   -webkit-backdrop-filter:blur(8px);
   transition:transform 0.38s cubic-bezier(0.25, 1, 0.5, 1),
@@ -148,11 +148,11 @@ const NIMBUS_CSS = `
   transform-origin:left center;
 }
 .nimbus-nav[data-tone="dark"] .nimbus-active-bubble{
-  border-color:color-mix(in srgb, rgba(72,113,247,0.95) calc(var(--accent-mix, 1) * 100%), rgba(245,247,255,0.9));
-  box-shadow:0 0 0 1px color-mix(in srgb, rgba(72,113,247,0.45) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.22)),
-             0 0 18px color-mix(in srgb, rgba(49,91,219,0.6) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.12)),
-             inset 0 0 10px color-mix(in srgb, rgba(49,91,219,0.25) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.08));
-  background-color:color-mix(in srgb, rgba(49,91,219,0.2) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.1));
+  border-color:color-mix(in srgb, rgba(255,60,172,0.95) calc(var(--accent-mix, 1) * 100%), rgba(245,247,255,0.9));
+  box-shadow:0 0 0 1px color-mix(in srgb, rgba(217,70,239,0.45) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.22)),
+             0 0 18px color-mix(in srgb, rgba(255,60,172,0.55) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.12)),
+             inset 0 0 10px color-mix(in srgb, rgba(121,40,202,0.32) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.08));
+  background-color:color-mix(in srgb, rgba(255,60,172,0.2) calc(var(--accent-mix, 1) * 100%), rgba(255,255,255,0.1));
 }
 
 .nimbus-item{
@@ -187,7 +187,7 @@ const NIMBUS_CSS = `
 }
 
 .nimbus-item:focus-visible{
-  outline:2px solid #315BDB;
+  outline:2px solid #FF3CAC;
   outline-offset:2px;
 }
 .nv-ico{
@@ -223,7 +223,7 @@ const NIMBUS_CSS = `
 .nv-ico[data-fx="glow"] svg{animation:nvHop .8s cubic-bezier(.3,1.4,.5,1) both;transform-origin:50% 100%}
 @keyframes nvHop{0%{transform:none}30%{transform:translateY(-5px) scale(1.04,.96)}55%{transform:translateY(0) scale(1.12,.88)}75%{transform:translateY(-2px) scale(.98,1.04)}100%{transform:translateY(-1px) scale(1.08)}}
 .nv-ico[data-fx="glow"] .nv-door{animation:nvDoor 1.3s ease both}
-@keyframes nvDoor{0%{fill:transparent}30%{fill:#FFF3A8}100%{fill:rgba(126,232,255,.6)}}
+@keyframes nvDoor{0%{fill:transparent}30%{fill:#FFF3A8}100%{fill:rgba(255,60,172,.65)}}
 .nv-ico[data-fx="wave"] svg{animation:nvWave .9s ease-in-out both;transform-origin:50% 92%}
 @keyframes nvWave{0%{transform:none}20%{transform:rotate(-15deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(4deg)}100%{transform:translateY(-1px) scale(1.08)}}
 .nimbus-suffix{
@@ -291,22 +291,22 @@ void main(){
  vec3 irid=.5+.5*cos(6.2831*(vec3(0.,.33,.67)+fres*.85+p.x*.0028+uTime*.035));
  float pm=smoothstep(1.,-1.,dp);float dm=smoothstep(1.,-1.,dd)*smoothstep(1.,-2.,dp);
  float sh=smoothstep(9.,-9.,dropD(p-vec2(0.,5.)))*(1.-dm)*pm*(.11+.07*uDark);
- vec3 c=vec3(0.,.14,.36)*sh;float a=sh;
+ vec3 c=vec3(.24,.04,.22)*sh;float a=sh;
  float pa=clamp(pm*(fres*.5+spec*.9+spec2),0.,1.);
  c=mix(vec3(1.),irid,.5*fres)*pa+c*(1.-pa);a=pa+a*(1.-pa);
  float th=lens(dd,11.);
  float cs=caus((p+n.xy*th*18.)*.085,uTime*.9);
- vec3 cobaltTint=mix(vec3(.80,.95,1.),vec3(.55,.82,1.),uDark);
+ vec3 viceTint=mix(vec3(1.,.72,.92),vec3(.95,.42,.82),uDark);
  vec3 monoTint=mix(vec3(.93,.95,.98),vec3(.75,.78,.82),uDark);
- vec3 tint=mix(monoTint,cobaltTint,uAccent);
+ vec3 tint=mix(monoTint,viceTint,uAccent);
  float rim=dm*(1.-smoothstep(0.,8.,-dd));
  float cres=dm*smoothstep(.12,.55,dot(n.xy,normalize(vec2(.55,.85))))*smoothstep(0.,3.,-dd);
  float body=.5+.5*clamp(-n.y*3.,-1.,1.);
  float da=dm*(.26+.14*body)*(1.-.35*uDark);vec3 dc=mix(tint,vec3(1.),body*.6);
  float la=rim*.22;
- vec3 cobaltLc=mix(vec3(0.,.42,.78),vec3(.1,.55,.95),uDark);
+ vec3 viceLc=mix(vec3(.85,.18,.62),vec3(1.,.32,.75),uDark);
  vec3 monoLc=mix(vec3(.2,.22,.25),vec3(.85,.88,.92),uDark);
- vec3 lc=mix(monoLc,cobaltLc,uAccent);
+ vec3 lc=mix(monoLc,viceLc,uAccent);
  dc=lc*la+dc*da*(1.-la);da=la+da*(1.-la);
  la=clamp(cres*.7+smoothstep(.6,1.,cs)*.28*th*dm,0.,1.);dc=vec3(1.)*la+dc*(1.-la);da=la+da*(1.-la);
  la=clamp(dm*(spec*1.2+spec2*.5),0.,1.);dc=vec3(1.)*la+dc*(1.-la);da=la+da*(1.-la);

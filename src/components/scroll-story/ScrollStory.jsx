@@ -267,7 +267,7 @@ export default function ScrollStory() {
         <div className="gallery-cue">
           <p className="eyebrow">04 / THE IDEAS BECOME THE WORK</p>
           <p>
-            SELECTED <em>WORK</em>
+            SELECTED <em className="vice-gradient-text">WORK</em>
           </p>
           <a className="text-link" href="#work">
             Explore the collection <span>↓</span>

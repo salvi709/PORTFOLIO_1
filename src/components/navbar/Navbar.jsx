@@ -512,7 +512,7 @@ export default function Navbar() {
           left: 0;
           width: 100%;
           height: 2px;
-          background: var(--violet, #315BDB);
+          background: var(--accent-gradient, linear-gradient(120deg, #FF3CAC 0%, #D946EF 50%, #7928CA 100%));
           transform: scaleX(0);
           transform-origin: left;
           pointer-events: none;
@@ -560,8 +560,8 @@ export default function Navbar() {
         .nav-more-btn--active {
           color: #F1F7FF;
           font-weight: 600;
-          background: color-mix(in srgb, rgba(49,91,219,0.2) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.1));
-          border-color: color-mix(in srgb, rgba(72,113,247,0.95) calc(var(--accent-mix,1)*100%), rgba(245,247,255,0.9));
+          background: color-mix(in srgb, rgba(255,60,172,0.2) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.1));
+          border-color: color-mix(in srgb, rgba(217,70,239,0.92) calc(var(--accent-mix,1)*100%), rgba(245,247,255,0.9));
         }
 
         /* ── More chevron ── */
@@ -622,7 +622,7 @@ export default function Navbar() {
         .nav-dropdown-item--active {
           color: #F1F7FF;
           font-weight: 600;
-          background: color-mix(in srgb, rgba(49,91,219,0.18) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.05));
+          background: color-mix(in srgb, rgba(255,60,172,0.2) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.05));
         }
         .nav-dropdown-suffix {
           margin-left: auto;
@@ -667,7 +667,7 @@ export default function Navbar() {
           color: #F1F7FF;
         }
         .mobile-monogram span {
-          color: var(--violet, #315BDB);
+          color: var(--violet, #FF3CAC);
         }
 
         .mobile-brand-divider {
@@ -710,8 +710,8 @@ export default function Navbar() {
         .mobile-quick-btn:hover,
         .mobile-quick-btn--active {
           color: #FFFFFF;
-          background: color-mix(in srgb, rgba(49,91,219,0.3) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.12));
-          border-color: color-mix(in srgb, rgba(72,113,247,0.9) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.3));
+          background: color-mix(in srgb, rgba(255,60,172,0.28) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.12));
+          border-color: color-mix(in srgb, rgba(217,70,239,0.9) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.3));
         }
 
         .mobile-menu-btn {
@@ -721,8 +721,8 @@ export default function Navbar() {
           height: 30px;
           padding: 0 10px;
           border-radius: 999px;
-          background: rgba(49, 91, 219, 0.18);
-          border: 1px solid rgba(72, 113, 247, 0.5);
+          background: rgba(255, 60, 172, 0.18);
+          border: 1px solid rgba(217, 70, 239, 0.5);
           color: #FFFFFF;
           font-family: var(--font-body, "Manrope", sans-serif);
           font-size: 12px;
@@ -858,8 +858,8 @@ export default function Navbar() {
         .mobile-drawer-item--active {
           color: #FAF9FC;
           font-weight: 600;
-          background: color-mix(in srgb, rgba(49, 91, 219, 0.18) calc(var(--accent-mix, 1) * 100%), rgba(255, 255, 255, 0.06));
-          border-color: color-mix(in srgb, rgba(72, 113, 247, 0.4) calc(var(--accent-mix, 1) * 100%), rgba(255, 255, 255, 0.1));
+          background: color-mix(in srgb, rgba(255, 60, 172, 0.18) calc(var(--accent-mix, 1) * 100%), rgba(255, 255, 255, 0.06));
+          border-color: color-mix(in srgb, rgba(217, 70, 239, 0.45) calc(var(--accent-mix, 1) * 100%), rgba(255, 255, 255, 0.1));
         }
 
         .mobile-drawer-item-icon {
@@ -868,7 +868,7 @@ export default function Navbar() {
           justify-content: center;
           width: 24px;
           height: 24px;
-          color: var(--violet, #315BDB);
+          color: var(--violet, #FF3CAC);
         }
 
         .mobile-drawer-item-label {
@@ -879,8 +879,8 @@ export default function Navbar() {
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          background: var(--violet, #315BDB);
-          box-shadow: 0 0 8px var(--violet, #315BDB);
+          background: var(--violet, #FF3CAC);
+          box-shadow: 0 0 8px var(--violet, #FF3CAC);
         }
 
         .mobile-drawer-footer {
