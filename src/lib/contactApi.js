@@ -3,8 +3,34 @@
  * Communicates with Google Apps Script Web App Endpoint / Serverless API
  */
 
-const ENDPOINT_URL =
-  import.meta.env.VITE_GOOGLE_SCRIPT_URL || "/api/inquiry";
+function resolveEndpointUrl() {
+  const raw = (import.meta.env.VITE_GOOGLE_SCRIPT_URL || "").trim();
+  if (!raw) return "/api/inquiry";
+
+  // Ignore unconfigured template/placeholder URLs so local inquiry endpoint works
+  if (
+    /YOUR_DEPLOYMENT_ID|YOUR_COPIED_ID|YOUR_SCRIPT_ID|REPLACE_ME|<[^>]+>/i.test(
+      raw
+    )
+  ) {
+    return "/api/inquiry";
+  }
+
+  try {
+    const base =
+      typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const parsed = new URL(raw, base);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return raw;
+    }
+  } catch {
+    // Fall back to local API route if URL is malformed
+  }
+
+  return "/api/inquiry";
+}
+
+const ENDPOINT_URL = resolveEndpointUrl();
 
 /**
  * Send request to backend endpoint with timeout and CORS safety
@@ -31,13 +57,22 @@ async function postToEndpoint(payload, timeoutMs = 18000) {
       throw new Error(errText || `Server returned HTTP status ${res.status}`);
     }
 
-    const data = await res.json();
-    return data;
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error("Received an unexpected response from the inquiry server.");
+    }
   } catch (err) {
     clearTimeout(timer);
     if (err.name === "AbortError") {
       throw new Error(
         "Request timed out. The server took too long to respond. Please try again."
+      );
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        "Unable to reach the inquiry service. Please retry or use the pre-filled email draft below."
       );
     }
     throw err;
@@ -127,7 +162,8 @@ export async function submitInquiry({
 
 export function isEndpointConfigured() {
   return (
-    Boolean(import.meta.env.VITE_GOOGLE_SCRIPT_URL) ||
+    ENDPOINT_URL !== "/api/inquiry" ||
+    import.meta.env.DEV ||
     window.location.hostname === "localhost" ||
     window.location.hostname === "127.0.0.1"
   );

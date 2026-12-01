@@ -269,7 +269,7 @@ export default function ContactForm() {
         throw new Error(response?.error || "Failed to save inquiry to spreadsheet.");
       }
     } catch (err) {
-      console.error("Submission failed:", err);
+      console.warn("Submission failed:", err);
       setSubmitState({
         status: "error",
         message:
