@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import SceneHero from "./EditorialHero";
@@ -8,10 +8,11 @@ import SceneCreate from "./SceneCreate";
 import SceneMerge from "./MarqueeMerge";
 
 import ProjectVisual from "../common/ProjectVisual";
-import WorkDialog from "../common/WorkDialog";
 import SelectedWork from "../sections/SelectedWork";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { developmentProjects, videoProjects, galleryOrder } from "../../data/portfolioData";
+
+const WorkDialog = lazy(() => import("../common/WorkDialog"));
 
 gsap.registerPlugin(ScrollTrigger);
 const SCRUB_QUERY = "(min-width: 1025px) and (prefers-reduced-motion: no-preference)";
@@ -279,11 +280,13 @@ export default function ScrollStory() {
       </div>
 
       {selected && (
-        <WorkDialog
-          item={selected}
-          onClose={() => setSelected(null)}
-          onSelectNext={setSelected}
-        />
+        <Suspense fallback={null}>
+          <WorkDialog
+            item={selected}
+            onClose={() => setSelected(null)}
+            onSelectNext={setSelected}
+          />
+        </Suspense>
       )}
     </div>
     {!cinematic && <SelectedWork />}

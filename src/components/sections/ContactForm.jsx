@@ -387,7 +387,7 @@ export default function ContactForm() {
             <span>
               Status:{" "}
               <strong className="text-lavender-electric">
-                {submitState.resultData?.submissionStatus || "New Inquiry"}
+                {submitState.resultData?.submissionStatus || "New"}
               </strong>
             </span>
           </div>

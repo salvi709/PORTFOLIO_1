@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { LiquidNavbar } from "@/components/ui/liquid-glass-navbar";
 import {
   Home,
@@ -32,6 +32,7 @@ const PHASE_TIMES = { build: 1.25, create: 3.6, merge: 5.3 };
 
 // IDs that live inside the "More" dropdown
 const MORE_GROUP_IDS = ["about", "skills", "github", "exploring", "questions", "contact"];
+const TRACKED_SECTION_IDS = ["contact", "questions", "exploring", "github", "skills", "about", "services", "work", "merge", "create", "build"];
 
 // ─── Primary nav items (Work MUST appear before Services) ─────────────────────
 const PRIMARY_LINKS = [
@@ -66,17 +67,38 @@ export default function Navbar() {
   const isMobile = useMediaQuery("(max-width: 820px)");
 
   const progressRef = useRef(null);
+  const pillRowRef = useRef(null);
+  const mobileBarRef = useRef(null);
   const moreRef = useRef(null);
   const navLockRef = useRef(false);
   const navTimeoutRef = useRef(null);
   const frameRef = useRef(0);
+  const lastQuantizedMixRef = useRef(0);
+  const toneRef = useRef("dark");
+  const activeIdRef = useRef("hero");
 
   // ── Scroll & active-state detection ─────────────────────────────────────
   useEffect(() => {
+    const elCache = new Map();
+    const getSectionEl = (id) => {
+      let el = elCache.get(id);
+      if (!el || !el.isConnected) {
+        el = document.getElementById(id);
+        if (el) elCache.set(id, el);
+      }
+      return el;
+    };
+    const getTop = (id) => {
+      const el = getSectionEl(id);
+      return el ? el.getBoundingClientRect().top : Infinity;
+    };
+
     const update = () => {
       frameRef.current = 0;
       const y = window.scrollY;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const vh = window.innerHeight;
+      const docHeight = document.documentElement.scrollHeight;
+      const max = docHeight - vh;
 
       // Progress bar
       if (progressRef.current) {
@@ -84,88 +106,95 @@ export default function Navbar() {
       }
 
       // Theme tone
-      const th = document.documentElement.dataset.theme;
-      setTone(th === "light" ? "light" : "dark");
+      const nextTone = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      if (toneRef.current !== nextTone) {
+        toneRef.current = nextTone;
+        setTone(nextTone);
+      }
 
-      // Monochrome→cobalt transition
+      // Monochrome→neon pink-purple transition (smooth DOM CSS var + quantized WebGL prop)
       const storyTrigger = ScrollTrigger.getById("portfolio-story");
-      const dist = storyTrigger ? Math.min((storyTrigger.end - storyTrigger.start) * 0.5, 1200) : Math.max(300, window.innerHeight * 0.5);
-      setAccentMix(Math.min(1, Math.max(0, y / dist)));
+      const dist = storyTrigger ? Math.min((storyTrigger.end - storyTrigger.start) * 0.5, 1200) : Math.max(300, vh * 0.5);
+      const rawMix = Math.min(1, Math.max(0, y / dist));
+      const mixStr = rawMix.toFixed(3);
+      if (pillRowRef.current) pillRowRef.current.style.setProperty("--accent-mix", mixStr);
+      if (mobileBarRef.current) mobileBarRef.current.style.setProperty("--accent-mix", mixStr);
+
+      const quantizedMix = Math.round(rawMix * 25) / 25;
+      if (lastQuantizedMixRef.current !== quantizedMix) {
+        lastQuantizedMixRef.current = quantizedMix;
+        setAccentMix(quantizedMix);
+      }
 
       if (navLockRef.current) return;
 
-      // Bottom of page → Contact
-      if (y + window.innerHeight >= document.documentElement.scrollHeight - 60) {
-        setActiveId("contact");
-        return;
-      }
-      // Top of page → Home
-      if (y < 80) {
-        setActiveId("hero");
-        return;
-      }
-
-      const threshold = window.innerHeight * 0.38;
-      const getTop = (id) => {
-        const el = document.getElementById(id);
-        return el ? el.getBoundingClientRect().top : Infinity;
-      };
-
       let current = "hero";
 
-      // Check standard document sections from bottom to top
-      if (getTop("contact") <= threshold) {
+      if (y + vh >= docHeight - 60) {
         current = "contact";
-      } else if (getTop("questions") <= threshold) {
-        current = "questions";
-      } else if (getTop("exploring") <= threshold) {
-        current = "exploring";
-      } else if (getTop("github") <= threshold) {
-        current = "github";
-      } else if (getTop("skills") <= threshold) {
-        current = "skills";
-      } else if (getTop("about") <= threshold) {
-        current = "about";
-      } else if (getTop("services") <= threshold) {
-        current = "services";
-      } else if (!storyTrigger) {
-        // Mobile / non-cinematic document flow
-        if (getTop("work") <= threshold) current = "work";
-        else if (getTop("merge") <= threshold) current = "merge";
-        else if (getTop("create") <= threshold) current = "create";
-        else if (getTop("build") <= threshold) current = "build";
-        else current = "hero";
+      } else if (y < 80) {
+        current = "hero";
       } else {
-        // Desktop / cinematic ScrollStory timeline
-        const elapsed = ((y - storyTrigger.start) / (storyTrigger.end - storyTrigger.start)) * STORY_DURATION;
-        const time = elapsed - HERO_OFFSET;
-        if (time >= GALLERY_START - 0.2) {
-          current = "work";
-        } else if (time >= 5.0) {
-          current = "merge";
-        } else if (time >= 2.85) {
-          current = "create";
-        } else if (time >= 0.95) {
-          current = "build";
+        const threshold = vh * 0.38;
+        if (getTop("contact") <= threshold) {
+          current = "contact";
+        } else if (getTop("questions") <= threshold) {
+          current = "questions";
+        } else if (getTop("exploring") <= threshold) {
+          current = "exploring";
+        } else if (getTop("github") <= threshold) {
+          current = "github";
+        } else if (getTop("skills") <= threshold) {
+          current = "skills";
+        } else if (getTop("about") <= threshold) {
+          current = "about";
+        } else if (getTop("services") <= threshold) {
+          current = "services";
+        } else if (!storyTrigger) {
+          if (getTop("work") <= threshold) current = "work";
+          else if (getTop("merge") <= threshold) current = "merge";
+          else if (getTop("create") <= threshold) current = "create";
+          else if (getTop("build") <= threshold) current = "build";
+          else current = "hero";
         } else {
-          current = "hero";
+          const elapsed = ((y - storyTrigger.start) / (storyTrigger.end - storyTrigger.start)) * STORY_DURATION;
+          const time = elapsed - HERO_OFFSET;
+          if (time >= GALLERY_START - 0.2) {
+            current = "work";
+          } else if (time >= 5.0) {
+            current = "merge";
+          } else if (time >= 2.85) {
+            current = "create";
+          } else if (time >= 0.95) {
+            current = "build";
+          } else {
+            current = "hero";
+          }
         }
       }
 
-      setActiveId(current);
+      if (activeIdRef.current !== current) {
+        activeIdRef.current = current;
+        setActiveId(current);
+      }
     };
 
     const onScroll = () => {
       if (!frameRef.current) frameRef.current = requestAnimationFrame(update);
     };
 
+    // Warm section cache once
+    TRACKED_SECTION_IDS.forEach(getSectionEl);
     update();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
 
     const themeObserver = new MutationObserver(() => {
-      const th = document.documentElement.dataset.theme;
-      setTone(th === "light" ? "light" : "dark");
+      const nextTone = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      if (toneRef.current !== nextTone) {
+        toneRef.current = nextTone;
+        setTone(nextTone);
+      }
     });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -213,8 +242,9 @@ export default function Navbar() {
   }, [mobileMenuOpen]);
 
   // ── Navigation handler ───────────────────────────────────────────────────
-  const handleNavigate = (id, e) => {
+  const handleNavigate = useCallback((id, e) => {
     if (e?.preventDefault) e.preventDefault();
+    activeIdRef.current = id;
     setActiveId(id);
 
     navLockRef.current = true;
@@ -270,7 +300,15 @@ export default function Navbar() {
       window.scrollTo({ top: topOffset, behavior: "smooth" });
       history.pushState(null, "", `#${id}`);
     }
-  };
+  }, []);
+
+  const handleLiquidChange = useCallback(
+    (idx) => {
+      const target = PRIMARY_LINKS[idx];
+      if (target) handleNavigate(target.id);
+    },
+    [handleNavigate]
+  );
 
   // ── Build navItems for LiquidNavbar ─────────────────────────────────────
   const navItems = useMemo(
@@ -283,8 +321,7 @@ export default function Navbar() {
         href: `#${link.id}`,
         onClick: (e) => handleNavigate(link.id, e),
       })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [handleNavigate]
   );
 
   // Active index for LiquidNavbar (−1 → no bubble on primary items when in More group)
@@ -295,7 +332,7 @@ export default function Navbar() {
   const isMoreActive = MORE_GROUP_IDS.includes(activeId);
   const activeItemMeta = ALL_NAV_LINKS.find((l) => l.id === activeId) || PRIMARY_LINKS[0];
 
-  const wrapperStyle = { "--accent-mix": accentMix };
+  const wrapperStyle = useMemo(() => ({ "--accent-mix": accentMix }), [accentMix]);
 
   return (
     <header className="portfolio-floating-header" role="banner">
@@ -303,15 +340,12 @@ export default function Navbar() {
 
       {/* ── Desktop & Large Tablet Navbar (> 820px) ── */}
       {!isMobile ? (
-        <div className="nav-pill-row" style={wrapperStyle}>
+        <div ref={pillRowRef} className="nav-pill-row" style={wrapperStyle}>
           {/* Main LiquidNavbar pill */}
           <LiquidNavbar
             items={navItems}
             active={activeIndex}
-            onChange={(idx) => {
-              const target = PRIMARY_LINKS[idx];
-              if (target) handleNavigate(target.id);
-            }}
+            onChange={handleLiquidChange}
             tone={tone}
             accentProgress={accentMix}
             sound={false}
@@ -361,7 +395,7 @@ export default function Navbar() {
         </div>
       ) : (
         /* ── Mobile & Tablet Navbar (<= 820px) ── */
-        <div className="mobile-nav-bar" style={wrapperStyle}>
+        <div ref={mobileBarRef} className="mobile-nav-bar" style={wrapperStyle}>
           <button
             type="button"
             className="mobile-nav-brand"
@@ -489,7 +523,12 @@ export default function Navbar() {
         </div>
       )}
 
-      <style>{`
+      <style dangerouslySetInnerHTML={NAVBAR_STYLE_OBJ} />
+    </header>
+  );
+}
+
+const NAVBAR_CSS = `
         .portfolio-floating-header {
           position: fixed;
           top: 12px;
@@ -890,7 +929,6 @@ export default function Navbar() {
           color: rgba(241, 247, 255, 0.45);
           text-align: center;
         }
-      `}</style>
-    </header>
-  );
-}
+`;
+
+const NAVBAR_STYLE_OBJ = { __html: NAVBAR_CSS };

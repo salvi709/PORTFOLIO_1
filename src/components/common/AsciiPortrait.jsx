@@ -264,6 +264,11 @@ function buildAsciiLayer(img, width, height, dpr) {
   return asciiCanvas;
 }
 
+const RADIAL_STOPS = 12;
+const RADIAL_FALLOFF = Array.from({ length: RADIAL_STOPS + 1 }, (_, i) =>
+  Math.pow(1 - smoothstep(0.06, 1, i / RADIAL_STOPS), 1.4)
+);
+
 export default function AsciiPortrait({ containerRef, imgRef }) {
   const canvasRef = useRef(null);
   const layerRef = useRef({
@@ -271,6 +276,7 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
     width: 0,
     height: 0,
     dpr: 1,
+    nearViewport: false,
   });
   const stateRef = useRef({
     active: false,
@@ -304,23 +310,74 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
       return () => mq.removeEventListener("change", onMqChange);
     }
 
-    const rebuildLayer = () => {
-      // Use the exact rendered image box as single source of truth
+    let idleHandle = 0;
+    let resizeTimer = 0;
+    let cancelled = false;
+
+    const cancelPendingBuild = () => {
+      if (idleHandle) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(idleHandle);
+        } else {
+          clearTimeout(idleHandle);
+        }
+        idleHandle = 0;
+      }
+    };
+
+    const rebuildLayer = (immediate = false) => {
+      if (cancelled) return;
       const imgRect = img.getBoundingClientRect();
       const width = imgRect.width || container.clientWidth;
       const height = imgRect.height || container.clientHeight;
       if (width < 2 || height < 2) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
+      const targetW = Math.max(1, Math.round(width * dpr));
+      const targetH = Math.max(1, Math.round(height * dpr));
+
+      if (
+        layerRef.current.asciiCanvas &&
+        Math.abs(layerRef.current.width - width) < 1 &&
+        Math.abs(layerRef.current.height - height) < 1 &&
+        layerRef.current.dpr === dpr
+      ) {
+        return;
+      }
+
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
 
       layerRef.current.width = width;
       layerRef.current.height = height;
       layerRef.current.dpr = dpr;
 
       if (!img.complete || img.naturalWidth === 0) return;
-      layerRef.current.asciiCanvas = buildAsciiLayer(img, width, height, dpr);
+      if (!immediate && !layerRef.current.nearViewport && !stateRef.current.active) return;
+
+      const runBuild = () => {
+        idleHandle = 0;
+        if (cancelled || !img.complete || img.naturalWidth === 0) return;
+        layerRef.current.asciiCanvas = buildAsciiLayer(img, width, height, dpr);
+        if (stateRef.current.active || stateRef.current.alpha > 0.01) wake();
+      };
+
+      cancelPendingBuild();
+      if (immediate || stateRef.current.active) {
+        runBuild();
+      } else if (typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(runBuild, { timeout: 600 });
+      } else {
+        idleHandle = window.setTimeout(runBuild, 32);
+      }
+    };
+
+    const ensureLayerReady = () => {
+      if (!layerRef.current.asciiCanvas) {
+        rebuildLayer(true);
+      }
     };
 
     const drawFrame = () => {
@@ -349,12 +406,9 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
       ctx.clearRect(0, 0, width, height);
 
       if (s.alpha > 0.006) {
-        // 1. Draw the 1:1 aligned, silhouette-clipped ASCII portrait layer
         ctx.globalCompositeOperation = "source-over";
         ctx.drawImage(asciiCanvas, 0, 0, width, height);
 
-        // 2. Apply continuous multi-stop smoothstep radial falloff around cursor
-        // Effective radius covers ~25-32% of portrait region at most
         const radius = Math.min(width, height) * 0.36;
         const radialMask = ctx.createRadialGradient(
           s.curX,
@@ -365,12 +419,11 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
           radius
         );
 
-        const stops = 16;
-        for (let i = 0; i <= stops; i++) {
-          const t = i / stops;
-          // Center (0..0.1) = strong ASCII, middle = smooth progressive blend, outer = gentle fade to 0
-          const falloff = Math.pow(1 - smoothstep(0.06, 1, t), 1.4);
-          radialMask.addColorStop(t, `rgba(255, 255, 255, ${(falloff * s.alpha).toFixed(4)})`);
+        for (let i = 0; i <= RADIAL_STOPS; i++) {
+          radialMask.addColorStop(
+            i / RADIAL_STOPS,
+            `rgba(255, 255, 255, ${(RADIAL_FALLOFF[i] * s.alpha).toFixed(3)})`
+          );
         }
 
         ctx.globalCompositeOperation = "destination-in";
@@ -414,6 +467,7 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
 
     const onPointerEnter = (e) => {
       if (e.pointerType === "touch") return;
+      ensureLayerReady();
       const { x, y } = getImageCoords(e.clientX, e.clientY);
       const s = stateRef.current;
       s.targetX = x;
@@ -428,6 +482,7 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
 
     const onPointerMove = (e) => {
       if (e.pointerType === "touch") return;
+      ensureLayerReady();
       const { x, y } = getImageCoords(e.clientX, e.clientY);
       const s = stateRef.current;
       s.targetX = x;
@@ -448,6 +503,7 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
 
     const onPointerUp = (e) => {
       if (e.pointerType !== "touch") return;
+      ensureLayerReady();
       const s = stateRef.current;
       const { x, y } = getImageCoords(e.clientX, e.clientY);
       if (s.touchActive) {
@@ -467,18 +523,30 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
     };
 
     const onImgLoad = () => {
-      rebuildLayer();
-      if (stateRef.current.active || stateRef.current.alpha > 0.01) wake();
+      rebuildLayer(false);
     };
 
-    rebuildLayer();
     if (!img.complete || img.naturalWidth === 0) {
       img.addEventListener("load", onImgLoad);
     }
 
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          layerRef.current.nearViewport = true;
+          rebuildLayer(false);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "350px 0px" }
+    );
+    io.observe(container);
+
     const ro = new ResizeObserver(() => {
-      rebuildLayer();
-      if (stateRef.current.active || stateRef.current.alpha > 0.01) wake();
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        rebuildLayer(false);
+      }, 120);
     });
     ro.observe(img);
 
@@ -489,8 +557,12 @@ export default function AsciiPortrait({ containerRef, imgRef }) {
     container.addEventListener("pointerup", onPointerUp);
 
     return () => {
+      cancelled = true;
+      cancelPendingBuild();
+      clearTimeout(resizeTimer);
       mq.removeEventListener("change", onMqChange);
       img.removeEventListener("load", onImgLoad);
+      io.disconnect();
       ro.disconnect();
       container.classList.remove("portrait-mat--interactive");
       container.removeEventListener("pointerenter", onPointerEnter);

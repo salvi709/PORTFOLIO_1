@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { developmentProjects, videoProjects, galleryOrder } from "../../data/portfolioData";
@@ -8,8 +8,9 @@ import { useCursor } from "../../context/CursorContext";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useSectionReveal from "../../hooks/useSectionReveal";
 import SectionHeader from "../common/SectionHeader";
-import WorkDialog from "../common/WorkDialog";
 import WorksWheel from "@/components/ui/works-wheel";
+
+const WorkDialog = lazy(() => import("../common/WorkDialog"));
 
 gsap.registerPlugin(ScrollTrigger);
 const cinematicQuery = "(min-width: 1025px) and (prefers-reduced-motion: no-preference)";
@@ -90,7 +91,11 @@ export default function SelectedWork({ embedded = false, controller, progressSou
         )}
         <div className="work-footnote"><span>01 / BUILD × CREATE</span><span>{cinematic ? "Scroll to browse · Select a project to explore" : "Seven projects. Two sides of the same mind."}</span><span>2026</span></div>
       </div>
-      {selected && <WorkDialog item={selected} onClose={() => setSelected(null)} onSelectNext={setSelected} />}
+      {selected && (
+        <Suspense fallback={null}>
+          <WorkDialog item={selected} onClose={() => setSelected(null)} onSelectNext={setSelected} />
+        </Suspense>
+      )}
     </section>
   );
 }

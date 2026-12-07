@@ -118,6 +118,7 @@ export default function ServicesSection() {
   const cardRefs = useRef([]);
   const stateRef = useRef({ pos: 0 });
   const geoRef = useRef({ h: 320, gap: 70 });
+  const activeCardRef = useRef(0);
   const [activeCard, setActiveCard] = useState(0);
 
   // Paint function applying 3D transforms strictly calculated from pos
@@ -199,7 +200,10 @@ export default function ServicesSection() {
           invalidateOnRefresh: true,
           onUpdate: (self) => {
             const currentCard = Math.min(3, Math.max(0, Math.round(self.progress * 3.0)));
-            setActiveCard(currentCard);
+            if (activeCardRef.current !== currentCard) {
+              activeCardRef.current = currentCard;
+              setActiveCard(currentCard);
+            }
           },
         },
       });

@@ -1,494 +1,428 @@
 /**
  * ============================================================================
- * SARTHAK SALVI PORTFOLIO — CLIENT INQUIRY MANAGEMENT SYSTEM
- * Google Apps Script Web App Endpoint + Gemini AI Validation
+ * PORTFOLIO LEADS — STANDALONE GOOGLE APPS SCRIPT WEB APP (Code.gs)
  * ============================================================================
- * 
- * Features:
- * 1. Automatic Google Sheets row insertion with formatted headers & timestamps
- * 2. Server-side Gemini AI classification (RELEVANT, NEEDS_CLARIFICATION, SPAM_OR_IRRELEVANT)
- * 3. Client feedback generation & optional "Improve Description" helper
- * 4. Formula injection protection (sanitizes `=, +, -, @` prefixes)
- * 5. Honeypot protection & basic rate limiting
- * 6. Secure: Gemini API Key stored in Script Properties (never exposed to frontend)
- * 7. Clean JSON responses with CORS support
+ * Spreadsheet Name : Portfolio Leads
+ * Sheet Tab Name   : Contacts
+ * Deployment       : Web App -> Execute as: Me | Who has access: Anyone
+ *
+ * Expected Columns (exact order, 9 columns):
+ * 1. Submission ID
+ * 2. Date & Time
+ * 3. Full Name
+ * 4. Email
+ * 5. Phone
+ * 6. Inquiry Type
+ * 7. Subject
+ * 8. Message
+ * 9. Status
+ * ============================================================================
  */
 
-// Configuration constants
-const SPREADSHEET_NAME = "Client Inquiries";
-const SHEET_TAB_NAME = "Inquiries";
-const DEFAULT_GEMINI_MODEL = "gemini-1.5-flash";
+// 1. Replace with your Google Spreadsheet ID (from the Sheet URL between /d/ and /edit)
+const SPREADSHEET_ID = "PASTE_YOUR_SPREADSHEET_ID_HERE";
+
+// 2. Target tab name inside the "Portfolio Leads" spreadsheet
+const SHEET_TAB_NAME = "Contacts";
+
+// 3. Exact expected column headers (order and text must match)
+const EXPECTED_HEADERS = [
+  "Submission ID",
+  "Date & Time",
+  "Full Name",
+  "Email",
+  "Phone",
+  "Inquiry Type",
+  "Subject",
+  "Message",
+  "Status"
+];
+
+// 4. Strictly allowed inquiry categories
+const ALLOWED_INQUIRY_TYPES = [
+  "Freelance opportunity",
+  "Website development",
+  "UI/UX design",
+  "Video editing",
+  "Collaboration",
+  "Internship opportunity",
+  "General inquiry",
+  "Other"
+];
+
+// 5. Input length limits
+const LIMITS = {
+  fullNameMin: 2,
+  fullNameMax: 100,
+  emailMax: 254,
+  phoneMax: 25,
+  inquiryTypeMax: 60,
+  subjectMin: 2,
+  subjectMax: 140,
+  messageMin: 10,
+  messageMax: 3000
+};
+
+// 6. Rate-limit & duplicate-protection windows
+const RATE_LIMIT_MAX_REQUESTS = 5;
+const RATE_LIMIT_WINDOW_SECONDS = 600; // 10 minutes
+const DUPLICATE_WINDOW_SECONDS = 180;  // 3 minutes
 
 /**
- * Handle GET requests (Health check & status)
+ * Health-check endpoint (HTTP GET)
  */
-function doGet(e) {
-  return createJsonResponse({
-    ok: true,
-    service: "Sarthak Salvi Portfolio Inquiry Management System",
-    status: "online",
-    timestamp: new Date().toISOString()
+function doGet() {
+  const configured = isSpreadsheetConfigured();
+  if (!configured) {
+    Logger.log("Health check warning: Spreadsheet ID is not configured.");
+  }
+
+  return jsonResponse({
+    ok: configured,
+    service: "Portfolio Contact Form API",
+    status: configured ? "online" : "unavailable",
+    timestamp: formatDateTime(new Date())
   });
 }
 
 /**
- * Handle POST requests from portfolio contact form
+ * Form submission endpoint (HTTP POST)
  */
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
-      return createJsonResponse({ ok: false, error: "Empty request payload." }, 400);
+      return jsonResponse({
+        ok: false,
+        error: "Empty request body. Send a valid JSON payload."
+      });
     }
 
     let data;
     try {
       data = JSON.parse(e.postData.contents);
     } catch (parseErr) {
-      // Fallback for form-encoded data
-      data = e.parameter || {};
+      return jsonResponse({
+        ok: false,
+        error: "Malformed JSON payload."
+      });
     }
 
-    const action = data.action || "submit";
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return jsonResponse({
+        ok: false,
+        error: "Invalid payload format. Expected a JSON object."
+      });
+    }
 
-    // 1. Bot Honeypot Check: if honeypot field has any value, reject
+    // Optional health-check action
+    if (data.action === "ping") {
+      const configured = isSpreadsheetConfigured();
+      return jsonResponse({
+        ok: configured,
+        status: configured ? "pong" : "unavailable",
+        timestamp: formatDateTime(new Date())
+      });
+    }
+
+    // 1. Honeypot spam check (bots often fill hidden trap fields)
     if (data.website || data.honeypot || data.company_fax) {
-      return createJsonResponse({ ok: false, error: "Spam detected." }, 400);
+      return jsonResponse({
+        ok: false,
+        error: "Submission rejected by spam protection."
+      });
     }
 
-    // 2. Action routing
-    if (action === "ping") {
-      return createJsonResponse({ ok: true, status: "pong", timestamp: new Date().toISOString() });
+    // 2. Normalize and extract user-supplied fields
+    const rawFullName = cleanText(data.fullName !== undefined ? data.fullName : data.name);
+    const rawEmail = cleanText(data.email).toLowerCase();
+    const rawPhone = cleanText(data.phone);
+    const rawInquiryType = cleanText(data.inquiryType || data.projectType);
+    const rawSubject = cleanText(data.subject);
+    const rawMessage = cleanText(data.message);
+
+    // 3. Validate all required fields, formats & length limits
+    if (!rawFullName || rawFullName.length < LIMITS.fullNameMin || rawFullName.length > LIMITS.fullNameMax) {
+      return jsonResponse({
+        ok: false,
+        error: "Full Name is required (2 to 100 characters)."
+      });
     }
 
-    if (action === "validate") {
-      return handleValidate(data);
+    if (!rawEmail || rawEmail.length > LIMITS.emailMax || !isValidEmail(rawEmail)) {
+      return jsonResponse({
+        ok: false,
+        error: "A valid Email address is required."
+      });
     }
 
-    if (action === "improve") {
-      return handleImprove(data);
+    if (rawPhone && !isValidOptionalPhone(rawPhone)) {
+      return jsonResponse({
+        ok: false,
+        error: "Phone number format is invalid (7 to 15 digits allowed, or leave blank)."
+      });
     }
 
-    if (action === "submit") {
-      return handleSubmit(data);
+    if (!rawInquiryType || rawInquiryType.length > LIMITS.inquiryTypeMax) {
+      return jsonResponse({
+        ok: false,
+        error: "Inquiry Type is required."
+      });
     }
 
-    return createJsonResponse({ ok: false, error: "Unknown action: " + action }, 400);
+    // Strict allowlist enforcement for Inquiry Type
+    const inquiryType = matchAllowedInquiryType(rawInquiryType);
+    if (!inquiryType) {
+      return jsonResponse({
+        ok: false,
+        error: "Invalid Inquiry Type. Please select one of the supported inquiry categories."
+      });
+    }
 
+    if (!rawSubject || rawSubject.length < LIMITS.subjectMin || rawSubject.length > LIMITS.subjectMax) {
+      return jsonResponse({
+        ok: false,
+        error: "Subject is required (2 to 140 characters)."
+      });
+    }
+
+    if (!rawMessage || rawMessage.length < LIMITS.messageMin || rawMessage.length > LIMITS.messageMax) {
+      return jsonResponse({
+        ok: false,
+        error: "Message is required (10 to 3000 characters)."
+      });
+    }
+
+    if (looksLikeSpam(rawMessage)) {
+      return jsonResponse({
+        ok: false,
+        error: "Message flagged by spam filter. Please describe a genuine inquiry."
+      });
+    }
+
+    // 4. Verify script configuration privately (never expose internal details)
+    if (!isSpreadsheetConfigured()) {
+      Logger.log("doPost configuration error: SPREADSHEET_ID is missing or still set to placeholder.");
+      return jsonResponse({
+        ok: false,
+        error: "The contact service is temporarily unavailable. Please try again later."
+      });
+    }
+
+    // 5. Acquire script lock BEFORE checking/updating rate limits, duplicates, and sheet rows
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+      return jsonResponse({
+        ok: false,
+        error: "The service is busy handling another request. Please try again shortly."
+      });
+    }
+
+    try {
+      const cache = CacheService.getScriptCache();
+      const rateKey = "rate_" + shortHash(rawEmail);
+      const recentCount = parseInt(cache.get(rateKey) || "0", 10);
+
+      if (recentCount >= RATE_LIMIT_MAX_REQUESTS) {
+        return jsonResponse({
+          ok: false,
+          error: "Too many submissions from this email. Please wait a few minutes before retrying."
+        });
+      }
+
+      const duplicateKey = "dup_" + shortHash(
+        rawEmail + "|" + inquiryType.toLowerCase() + "|" + rawSubject.toLowerCase() + "|" + rawMessage.toLowerCase()
+      );
+      if (cache.get(duplicateKey)) {
+        return jsonResponse({
+          ok: false,
+          duplicate: true,
+          error: "Duplicate submission detected. Your message was already recorded."
+        });
+      }
+
+      // 6. Always generate Submission ID, Date & Time, and Status strictly on the server
+      const submissionId = generateSubmissionId();
+      const dateTime = formatDateTime(new Date());
+      const status = "New";
+
+      const row = [
+        sanitizeCell(submissionId),
+        sanitizeCell(dateTime),
+        sanitizeCell(rawFullName),
+        sanitizeCell(rawEmail),
+        rawPhone ? sanitizeCell(rawPhone) : "Not provided",
+        sanitizeCell(inquiryType),
+        sanitizeCell(rawSubject),
+        sanitizeCell(rawMessage),
+        status
+      ];
+
+      // 7. Open and validate the Contacts sheet schema before writing
+      const sheet = getValidatedContactsSheet();
+      sheet.appendRow(row);
+      const rowNumber = sheet.getLastRow();
+
+      // 8. Persist rate-limit & duplicate keys atomically under the same lock
+      cache.put(rateKey, String(recentCount + 1), RATE_LIMIT_WINDOW_SECONDS);
+      cache.put(duplicateKey, "1", DUPLICATE_WINDOW_SECONDS);
+
+      return jsonResponse({
+        ok: true,
+        message: "Inquiry saved successfully.",
+        submissionId: submissionId,
+        dateTime: dateTime,
+        status: status,
+        rowNumber: rowNumber
+      });
+    } finally {
+      lock.releaseLock();
+    }
   } catch (err) {
-    Logger.log("doPost Error: " + err.toString());
-    return createJsonResponse({
+    Logger.log("doPost internal error: " + (err && err.stack ? err.stack : err));
+    return jsonResponse({
       ok: false,
-      error: "Internal server error: " + err.message
-    }, 500);
-  }
-}
-
-/**
- * Validate description using Gemini AI
- */
-function handleValidate(data) {
-  const message = String(data.message || "").trim();
-  const projectType = String(data.projectType || "General Inquiry").trim();
-
-  if (!message || message.length < 5) {
-    return createJsonResponse({
-      ok: true,
-      classification: "NEEDS_CLARIFICATION",
-      reason: "Message is too short.",
-      feedback: "Could you tell me a little more about what you're looking to build?",
-      suggestion: "I'm looking for assistance with " + (projectType || "a new project") + ". Specifically, I need help with [mention key goals, scope, or timeline]."
+      error: "Unable to process your inquiry right now. Please try again later."
     });
   }
-
-  const aiResult = callGeminiClassifier(message, projectType);
-  return createJsonResponse({
-    ok: true,
-    ...aiResult
-  });
 }
 
 /**
- * Improve client description without altering their original intent
+ * Opens the spreadsheet, locates/initializes the Contacts tab,
+ * and strictly verifies that row 1 matches EXPECTED_HEADERS (9 columns).
  */
-function handleImprove(data) {
-  const message = String(data.message || "").trim();
-  const projectType = String(data.projectType || "General Inquiry").trim();
-
-  if (!message) {
-    return createJsonResponse({ ok: false, error: "Description is empty." }, 400);
-  }
-
-  const improved = callGeminiImprover(message, projectType);
-  return createJsonResponse({
-    ok: true,
-    improvedText: improved
-  });
-}
-
-/**
- * Handle inquiry submission and Google Sheets row insertion
- */
-function handleSubmit(data) {
-  const submissionId = sanitize(data.submissionId || ("INQ-" + Utilities.formatDate(new Date(), "UTC", "yyyyMMdd") + "-" + Math.random().toString(16).slice(2, 8).toUpperCase()));
-  const name = sanitize(data.name || "");
-  const email = sanitize(data.email || "");
-  const phone = sanitize(data.phone || "Not provided");
-  const inquiryType = sanitize(data.inquiryType || data.projectType || "General inquiry");
-  const subject = sanitize(data.subject || (inquiryType + " — Portfolio Inquiry"));
-  const message = sanitize(data.message || "");
-  const clientValidation = data.aiValidation || null;
-
-  // Validation
-  if (!name || name.length > 100) {
-    return createJsonResponse({ ok: false, error: "Please provide a valid name (up to 100 characters)." }, 400);
-  }
-
-  if (!email || !isValidEmail(email)) {
-    return createJsonResponse({ ok: false, error: "Please provide a valid email address." }, 400);
-  }
-
-  if (!message || message.length < 10 || message.length > 3000) {
-    return createJsonResponse({ ok: false, error: "Message must be between 10 and 3000 characters." }, 400);
-  }
-
-  // Rate Limiting via CacheService (max 4 submissions per email in 10 minutes)
-  const cache = CacheService.getScriptCache();
-  const rateKey = "rate_" + Utilities.base64Encode(email.toLowerCase()).slice(0, 32);
-  const currentCount = parseInt(cache.get(rateKey) || "0", 10);
-  if (currentCount >= 4) {
-    return createJsonResponse({
-      ok: false,
-      error: "You have submitted multiple inquiries recently. Please wait a few minutes before submitting another."
-    }, 429);
-  }
-  cache.put(rateKey, String(currentCount + 1), 600);
-
-  // Duplicate check via CacheService (3 minutes)
-  const dupKey = "dup_" + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email.toLowerCase() + "|" + subject + "|" + message)).slice(0, 32);
-  if (cache.get(dupKey)) {
-    return createJsonResponse({ ok: false, error: "This exact inquiry was already received moments ago." }, 409);
-  }
-  cache.put(dupKey, "1", 180);
-
-  // Perform or reuse AI validation
-  let classification = clientValidation?.classification;
-  let feedback = clientValidation?.feedback || "";
-
-  if (!classification) {
-    const aiCheck = callGeminiClassifier(message, inquiryType);
-    classification = aiCheck.classification;
-    feedback = aiCheck.feedback;
-  }
-
-  // Reject definite SPAM
-  if (classification === "SPAM_OR_IRRELEVANT") {
-    return createJsonResponse({
-      ok: false,
-      classification: "SPAM_OR_IRRELEVANT",
-      error: feedback || "This form is dedicated to project inquiries and creative collaborations."
-    }, 400);
-  }
-
-  // Append row to Google Sheets using the 9-column schema
-  const sheet = getOrCreateInquirySheet();
-  const timestamp = String(data.dateTime || Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss 'IST'"));
-  const inquiryStatus = sanitize(data.status || "New Inquiry");
-
-  sheet.appendRow([
-    submissionId,
-    timestamp,
-    name,
-    email,
-    phone,
-    inquiryType,
-    subject,
-    message,
-    inquiryStatus
-  ]);
-
-  const lastRow = sheet.getLastRow();
-  sheet.getRange(lastRow, 1).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 2).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 6).setHorizontalAlignment("center");
-  sheet.getRange(lastRow, 9).setHorizontalAlignment("center");
-
-  return createJsonResponse({
-    ok: true,
-    message: "Your inquiry has been saved to Sarthak's Google Sheet.",
-    submissionId: submissionId,
-    rowNumber: lastRow,
-    timestamp: timestamp,
-    classification: classification
-  });
-}
-
-/**
- * Call Gemini AI to classify description
- */
-function callGeminiClassifier(message, projectType) {
-  const apiKey = getGeminiApiKey();
-
-  // If no API key is configured yet, use robust local heuristic fallback
-  if (!apiKey) {
-    return fallbackHeuristicClassifier(message, projectType);
-  }
-
-  const prompt = `You are an inquiry classifier for Sarthak Salvi's personal portfolio.
-Sarthak is a Creative Developer, AI & Data Science engineering student, and Video Editor.
-
-Services Sarthak offers:
-- Website development & creative development
-- Frontend engineering (React, animations, GSAP, interactive WebGL/canvas)
-- UI/UX design & product prototyping
-- Web applications & interactive platforms
-- AI and Data Science projects & integrations
-- Video editing, color grading & narrative rhythm
-- Motion graphics & typography
-- Creative collaborations & technical partnerships
-
-Analyze the following client inquiry:
-Selected Project Category: "${projectType}"
-Client Description: "${message}"
-
-Classify into exactly one category:
-1. RELEVANT: Related to Sarthak's services or a reasonable collaboration. IMPORTANT: Do not reject genuine inquiries just because they are short or written informally (e.g. "Looking for a portfolio site for my studio", "Need someone to edit a 60s teaser").
-2. NEEDS_CLARIFICATION: Too short, vague or incomplete to understand what is needed (e.g. "I need a website", "Need work", "Call me"), but could represent a genuine project.
-3. SPAM_OR_IRRELEVANT: Meaningless gibberish ("asdfghjkl"), crypto/SEO sales pitches, abuse, suspicious links, or completely unrelated services ("sell me car insurance", "fix plumbing").
-
-Respond ONLY with valid JSON (no markdown formatting, no backticks):
-{
-  "classification": "RELEVANT" | "NEEDS_CLARIFICATION" | "SPAM_OR_IRRELEVANT",
-  "reason": "Brief technical reason",
-  "feedback": "Friendly, constructive client-facing message",
-  "suggestion": "If NEEDS_CLARIFICATION, write a clearer 1-2 sentence version preserving what the client wants without inventing new requirements. Otherwise null."
-}`;
-
+function getValidatedContactsSheet() {
+  let spreadsheet;
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_MODEL}:generateContent?key=${apiKey}`;
-    const response = UrlFetchApp.fetch(url, {
-      method: "post",
-      contentType: "application/json",
-      payload: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 500
-        }
-      }),
-      muteHttpExceptions: true
-    });
-
-    const status = response.getResponseCode();
-    if (status !== 200) {
-      Logger.log("Gemini API error (" + status + "): " + response.getContentText());
-      return fallbackHeuristicClassifier(message, projectType);
-    }
-
-    const json = JSON.parse(response.getContentText());
-    const candidateText = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const cleanJson = candidateText.replace(/```json/g, "").replace(/```/g, "").trim();
-    const result = JSON.parse(cleanJson);
-
-    return {
-      classification: result.classification || "RELEVANT",
-      reason: result.reason || "Processed with Gemini AI",
-      feedback: result.feedback || (result.classification === "RELEVANT" ? "Looks great for collaboration." : "Could you provide a few more details?"),
-      suggestion: result.suggestion || null
-    };
-
+    spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   } catch (err) {
-    Logger.log("callGeminiClassifier exception: " + err.toString());
-    return fallbackHeuristicClassifier(message, projectType);
-  }
-}
-
-/**
- * Call Gemini AI to improve client description
- */
-function callGeminiImprover(message, projectType) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    return message;
+    Logger.log("Spreadsheet open failed: " + (err && err.message ? err.message : err));
+    throw new Error("INTERNAL_SHEET_OPEN_FAILED");
   }
 
-  const prompt = `You are a helpful assistant for Sarthak Salvi's portfolio contact form.
-A client wrote this project description:
-Category: "${projectType}"
-Message: "${message}"
-
-Rewrite this description to be clearer, well-structured, and concise for Sarthak.
-CRITICAL RULES:
-1. Preserve the client's original intent, requirements, and tone.
-2. DO NOT invent new features, budgets, deadlines, or requirements they didn't ask for.
-3. Keep it to 2-4 sentences max.
-4. Output ONLY the improved text, nothing else.`;
-
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_MODEL}:generateContent?key=${apiKey}`;
-    const response = UrlFetchApp.fetch(url, {
-      method: "post",
-      contentType: "application/json",
-      payload: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 300
-        }
-      }),
-      muteHttpExceptions: true
-    });
-
-    if (response.getResponseCode() === 200) {
-      const json = JSON.parse(response.getContentText());
-      const candidateText = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      return candidateText.trim() || message;
-    }
-    return message;
-  } catch (err) {
-    return message;
-  }
-}
-
-/**
- * Fallback heuristic classifier when Gemini API is unavailable or unconfigured
- */
-function fallbackHeuristicClassifier(message, projectType) {
-  const text = message.toLowerCase().trim();
-
-  // Obvious spam checks
-  const spamPatterns = [
-    /viagra|casino|crypto|forex|loan|seo ranking|backlinks|whatsapp\s*\+/i,
-    /http:\/\/|https:\/\/[^\s]+(?:\.ru|\.xyz|\.top|\.click)/i
-  ];
-  for (const pattern of spamPatterns) {
-    if (pattern.test(text)) {
-      return {
-        classification: "SPAM_OR_IRRELEVANT",
-        reason: "Detected spam/promotional markers.",
-        feedback: "This form is dedicated to project inquiries and creative collaborations.",
-        suggestion: null
-      };
-    }
-  }
-
-  // Gibberish / repetition checks (e.g. "asdfghjk", "aaaaaaa")
-  if (/([a-z0-9])\1{5,}/i.test(text) || (text.length > 15 && !text.includes(" ") && !text.includes("\n"))) {
-    return {
-      classification: "SPAM_OR_IRRELEVANT",
-      reason: "Message appears to be random characters.",
-      feedback: "It looks like the message was entered by mistake. Please share a brief outline of your project.",
-      suggestion: null
-    };
-  }
-
-  // Too short / vague
-  const wordCount = text.split(/\s+/).filter(Boolean).length;
-  if (wordCount < 4 && text.length < 25) {
-    return {
-      classification: "NEEDS_CLARIFICATION",
-      reason: "Description is very brief.",
-      feedback: "Could you tell me a little more about what you're looking to build?",
-      suggestion: "I'm looking for assistance with " + projectType + ". I need help with [describe your idea, timeline, or key deliverables]."
-    };
-  }
-
-  // Default to relevant for genuine human inquiries
-  return {
-    classification: "RELEVANT",
-    reason: "Project description matches portfolio disciplines.",
-    feedback: "Looks relevant to Sarthak's development and creative services.",
-    suggestion: null
-  };
-}
-
-/**
- * Ensure Spreadsheet and Header Row exist with clean formatting
- */
-function getOrCreateInquirySheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(SHEET_TAB_NAME);
-
+  let sheet = spreadsheet.getSheetByName(SHEET_TAB_NAME);
   if (!sheet) {
-    sheet = ss.insertSheet(SHEET_TAB_NAME);
+    sheet = spreadsheet.insertSheet(SHEET_TAB_NAME);
   }
 
-  // Check if header row exists
   if (sheet.getLastRow() === 0) {
-    const headers = [
-      "Submission ID",
-      "Date and time",
-      "Full name",
-      "Email address",
-      "Phone number",
-      "Inquiry type",
-      "Subject",
-      "Message",
-      "Submission status"
-    ];
+    sheet.appendRow(EXPECTED_HEADERS);
 
-    sheet.appendRow(headers);
-
-    // Style the header row
-    const headerRange = sheet.getRange(1, 1, 1, headers.length);
+    const headerRange = sheet.getRange(1, 1, 1, EXPECTED_HEADERS.length);
     headerRange.setFontWeight("bold");
-    headerRange.setBackground("#0C0C11");
+    headerRange.setBackground("#111118");
     headerRange.setFontColor("#FAF9FC");
-    headerRange.setFontFamily("Arial");
-    headerRange.setFontSize(10);
-    headerRange.setWrap(true);
-    headerRange.setVerticalAlignment("middle");
     headerRange.setHorizontalAlignment("center");
-
+    headerRange.setVerticalAlignment("middle");
     sheet.setFrozenRows(1);
+    sheet.setRowHeight(1, 36);
+    return sheet;
+  }
 
-    sheet.setColumnWidth(1, 155); // Submission ID
-    sheet.setColumnWidth(2, 175); // Date and time
-    sheet.setColumnWidth(3, 170); // Full name
-    sheet.setColumnWidth(4, 210); // Email address
-    sheet.setColumnWidth(5, 145); // Phone number
-    sheet.setColumnWidth(6, 175); // Inquiry type
-    sheet.setColumnWidth(7, 220); // Subject
-    sheet.setColumnWidth(8, 380); // Message
-    sheet.setColumnWidth(9, 130); // Submission status
+  // Verify existing sheet has exactly 9 expected column headers
+  const lastCol = sheet.getLastColumn();
+  if (lastCol !== EXPECTED_HEADERS.length) {
+    Logger.log(
+      "Contacts sheet header count mismatch. Expected " +
+      EXPECTED_HEADERS.length +
+      " columns, found " +
+      lastCol
+    );
+    throw new Error("INTERNAL_SHEET_SCHEMA_MISMATCH");
+  }
 
-    sheet.setRowHeight(1, 38);
+  const headerRow = sheet.getRange(1, 1, 1, EXPECTED_HEADERS.length).getValues()[0];
+  for (let i = 0; i < EXPECTED_HEADERS.length; i++) {
+    const actualHeader = cleanText(headerRow[i]);
+    if (actualHeader !== EXPECTED_HEADERS[i]) {
+      Logger.log(
+        "Contacts sheet header mismatch at column " + (i + 1) +
+        ". Expected '" + EXPECTED_HEADERS[i] + "', found '" + actualHeader + "'"
+      );
+      throw new Error("INTERNAL_SHEET_SCHEMA_MISMATCH");
+    }
   }
 
   return sheet;
 }
 
 /**
- * Sanitize strings to avoid Google Sheets formula injection (=, +, -, @)
+ * Helpers
  */
-function sanitize(input) {
-  if (input === null || input === undefined) return "";
-  let str = String(input).trim();
-  if (/^[=+\-@]/.test(str)) {
-    str = "'" + str; // Prefix with single quote so Sheets treats as plain text
+function isSpreadsheetConfigured() {
+  return Boolean(
+    SPREADSHEET_ID &&
+    SPREADSHEET_ID !== "PASTE_YOUR_SPREADSHEET_ID_HERE" &&
+    SPREADSHEET_ID.trim().length > 10
+  );
+}
+
+function cleanText(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+}
+
+function sanitizeCell(value) {
+  const str = cleanText(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return "'" + str; // Prevent Google Sheets formula injection
   }
   return str;
 }
 
-/**
- * Basic email format validator
- */
 function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim());
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
 }
 
-/**
- * Retrieve Gemini API Key securely from Script Properties
- */
-function getGeminiApiKey() {
-  const props = PropertiesService.getScriptProperties();
-  return props.getProperty("GEMINI_API_KEY") || "";
+function isValidOptionalPhone(phone) {
+  if (phone.length > LIMITS.phoneMax) return false;
+  if (!/^[+\d\s().-]+$/.test(phone)) return false;
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15;
 }
 
-/**
- * Helper to build JSON responses with appropriate headers
- */
-function createJsonResponse(obj, statusCode) {
-  const output = ContentService.createTextOutput(JSON.stringify(obj));
-  output.setMimeType(ContentService.MimeType.JSON);
-  return output;
+function matchAllowedInquiryType(value) {
+  const target = value.toLowerCase();
+  for (let i = 0; i < ALLOWED_INQUIRY_TYPES.length; i++) {
+    if (ALLOWED_INQUIRY_TYPES[i].toLowerCase() === target) {
+      return ALLOWED_INQUIRY_TYPES[i];
+    }
+  }
+  return null;
+}
+
+function looksLikeSpam(message) {
+  const lower = message.toLowerCase();
+  const spamPatterns = [
+    /\b(viagra|casino|forex|crypto\s+profit|seo\s+ranking|backlinks|payday\s+loan)\b/i,
+    /https?:\/\/[^\s]+(?:\.ru|\.xyz|\.top|\.click)\b/i
+  ];
+  for (let i = 0; i < spamPatterns.length; i++) {
+    if (spamPatterns[i].test(lower)) return true;
+  }
+  if (/([a-z0-9])\1{6,}/i.test(lower)) return true;
+  if (lower.length > 24 && lower.indexOf(" ") === -1 && lower.indexOf("\n") === -1) return true;
+  return false;
+}
+
+function generateSubmissionId() {
+  const tz = Session.getScriptTimeZone() || "Asia/Kolkata";
+  const datePart = Utilities.formatDate(new Date(), tz, "yyyyMMdd");
+  const randomPart = Utilities.getUuid().replace(/-/g, "").slice(0, 6).toUpperCase();
+  return "INQ-" + datePart + "-" + randomPart;
+}
+
+function formatDateTime(date) {
+  const tz = Session.getScriptTimeZone() || "Asia/Kolkata";
+  return Utilities.formatDate(date, tz, "yyyy-MM-dd HH:mm:ss z");
+}
+
+function shortHash(input) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input);
+  return Utilities.base64EncodeWebSafe(digest).slice(0, 32);
+}
+
+function jsonResponse(payload) {
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
 }

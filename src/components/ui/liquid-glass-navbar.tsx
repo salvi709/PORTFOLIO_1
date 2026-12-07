@@ -341,6 +341,9 @@ function makeState() {
     raf: 0,
     last: 0,
     time: 0,
+    blobsBuf: new Float32Array(24),
+    syBuf: new Float32Array(6).fill(1),
+    ripsBuf: new Float32Array(24),
     glc: null as null | { gl: WebGLRenderingContext; u: Record<string, WebGLUniformLocation | null> },
   }
 }
@@ -380,7 +383,7 @@ function supportsRefraction() {
   return /Chrome\/|Chromium\/|Edg\//.test(ua) && !/Firefox\//.test(ua) && !!(CSS as any).supports?.("backdrop-filter", "url(#a)")
 }
 
-export function LiquidNavbar({
+export const LiquidNavbar = React.memo(function LiquidNavbar({
   items = DEFAULT_ITEMS,
   defaultActive = 0,
   active,
@@ -428,16 +431,30 @@ export function LiquidNavbar({
       g.uniform1f(u.uDpr, dpr)
       g.uniform1f(u.uTime, s.time)
       g.uniform4f(u.uPill, PAD, PAD, s.w, s.h)
-      const blobs = new Float32Array(24)
-      const sy = new Float32Array(6).fill(1)
+      const blobs = s.blobsBuf
+      blobs.fill(0)
+      const sy = s.syBuf
+      sy.fill(1)
       const head = s.lead === 0 ? s.a : s.b, tail = s.lead === 0 ? s.b : s.a
-      blobs.set([head.x, T.cy, s.q * (1 - 0.25 * thin), T.r * (1 - 0.12 * thin), tail.x, T.cy, s.q * (1 - 0.8 * thin), T.r * (1 - 0.5 * thin)], 0)
+      blobs[0] = head.x; blobs[1] = T.cy; blobs[2] = s.q * (1 - 0.25 * thin); blobs[3] = T.r * (1 - 0.12 * thin)
+      blobs[4] = tail.x; blobs[5] = T.cy; blobs[6] = s.q * (1 - 0.8 * thin); blobs[7] = T.r * (1 - 0.5 * thin)
       sy[0] = sy[1] = s.sy.s
-      s.sats.slice(0, 4).forEach((d, i) => blobs.set([d.x, d.y, 0, d.r], 8 + i * 4))
+      const satCount = Math.min(4, s.sats.length)
+      for (let i = 0; i < satCount; i++) {
+        const d = s.sats[i]
+        const base = 8 + i * 4
+        blobs[base] = d.x; blobs[base + 1] = d.y; blobs[base + 2] = 0; blobs[base + 3] = d.r
+      }
       g.uniform4fv(u.uBlob, blobs)
       g.uniform1fv(u.uSy, sy)
-      const rips = new Float32Array(24)
-      s.rips.slice(-6).forEach((p, i) => rips.set([p.x, p.y, p.age, p.amp], i * 4))
+      const rips = s.ripsBuf
+      rips.fill(0)
+      const ripStart = Math.max(0, s.rips.length - 6)
+      for (let i = ripStart; i < s.rips.length; i++) {
+        const p = s.rips[i]
+        const base = (i - ripStart) * 4
+        rips[base] = p.x; rips[base + 1] = p.y; rips[base + 2] = p.age; rips[base + 3] = p.amp
+      }
       g.uniform4fv(u.uRip, rips)
       g.uniform3f(u.uMouse, s.mouse.x, s.mouse.y, s.mouse.s)
       g.uniform1f(u.uDark, darkRef.current)
@@ -774,7 +791,7 @@ export function LiquidNavbar({
       })}
     </nav>
   )
-}
+})
 
 /** alias for registries that import { Component } */
 export { LiquidNavbar as Component }

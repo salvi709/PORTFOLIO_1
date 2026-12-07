@@ -32,6 +32,7 @@ export default function useWheelSensitivity() {
 
       // Let nested scroll containers, dialogs, and form inputs handle their own scroll
       if (
+        document.body.style.overflow === "hidden" ||
         document.querySelector("dialog[open]") ||
         getComputedStyle(document.body).overflowY === "hidden"
       ) {

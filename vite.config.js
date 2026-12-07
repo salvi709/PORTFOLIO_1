@@ -16,11 +16,12 @@ export default defineConfig({
   },
   server: { port: 3000, host: "0.0.0.0", open: false },
   build: {
+    target: "es2020",
     rollupOptions: {
       output: {
         manualChunks: {
           vendor: ["react", "react-dom"],
-          animation: ["gsap"],
+          animation: ["gsap", "gsap/ScrollTrigger"],
         },
       },
     },

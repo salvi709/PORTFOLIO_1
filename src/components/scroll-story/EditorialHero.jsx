@@ -16,16 +16,52 @@ export default function EditorialHero({ videoController }) {
     let frame = 0;
     let targetX = 0, targetY = 0;
     let currentX = 0, currentY = 0;
+    let pointerX = 0, pointerY = 0;
+    let pointerActive = false;
+    let viewW = window.innerWidth || 1;
+    let viewH = window.innerHeight || 1;
 
-    const fragments = el.querySelectorAll(".hero-fragment .fragment-surface");
+    const fragments = Array.from(el.querySelectorAll(".hero-fragment .fragment-surface"));
+    const transforms = new Array(fragments.length);
+
+    const onResize = () => {
+      viewW = window.innerWidth || 1;
+      viewH = window.innerHeight || 1;
+    };
 
     const update = () => {
       frame = 0;
       currentX += (targetX - currentX) * 0.08;
       currentY += (targetY - currentY) * 0.08;
 
+      // Batch all DOM measurements before writing styles
+      if (pointerActive && fragments.length) {
+        const tx = (currentX * 0.6).toFixed(2);
+        const ty = (currentY * 0.6).toFixed(2);
+        for (let i = 0; i < fragments.length; i++) {
+          const rect = fragments[i].getBoundingClientRect();
+          const distX = pointerX - (rect.left + rect.width * 0.5);
+          const distY = pointerY - (rect.top + rect.height * 0.5);
+          const dist = Math.hypot(distX, distY);
+          if (dist < 260) {
+            const power = 1 - dist / 260;
+            const tiltX = (distY / 260) * -3.5 * power;
+            const tiltY = (distX / 260) * 3.5 * power;
+            transforms[i] = `perspective(600px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) translate(${tx}px, ${ty}px)`;
+          } else {
+            transforms[i] = `translate(${tx}px, ${ty}px)`;
+          }
+        }
+      }
+
       el.style.setProperty("--pointer-x", `${currentX.toFixed(2)}px`);
       el.style.setProperty("--pointer-y", `${currentY.toFixed(2)}px`);
+
+      if (pointerActive && fragments.length) {
+        for (let i = 0; i < fragments.length; i++) {
+          fragments[i].style.transform = transforms[i];
+        }
+      }
 
       if (Math.abs(targetX - currentX) > 0.05 || Math.abs(targetY - currentY) > 0.05) {
         frame = requestAnimationFrame(update);
@@ -34,47 +70,34 @@ export default function EditorialHero({ videoController }) {
 
     const move = (event) => {
       if (!query.matches) return;
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      pointerActive = true;
       // Restrained 40-50% displacement: max ~14px
-      targetX = (event.clientX / window.innerWidth - 0.5) * 14;
-      targetY = (event.clientY / window.innerHeight - 0.5) * 11;
-
-      // Subtle 3D tilt on individual boxes when hovering near them
-      fragments.forEach((frag) => {
-        const rect = frag.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-        const distX = event.clientX - centerX;
-        const distY = event.clientY - centerY;
-        const dist = Math.hypot(distX, distY);
-
-        if (dist < 260) {
-          const power = 1 - dist / 260;
-          const tiltX = (distY / 260) * -3.5 * power;
-          const tiltY = (distX / 260) * 3.5 * power;
-          frag.style.transform = `perspective(600px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(1)}deg) translate(${currentX * 0.6}px, ${currentY * 0.6}px)`;
-        } else {
-          frag.style.transform = `translate(${currentX * 0.6}px, ${currentY * 0.6}px)`;
-        }
-      });
+      targetX = (pointerX / viewW - 0.5) * 14;
+      targetY = (pointerY / viewH - 0.5) * 11;
 
       if (!frame) frame = requestAnimationFrame(update);
     };
 
     const reset = () => {
+      pointerActive = false;
       targetX = 0;
       targetY = 0;
-      fragments.forEach((frag) => {
-        frag.style.transform = "";
-      });
+      for (let i = 0; i < fragments.length; i++) {
+        fragments[i].style.transform = "";
+      }
       if (!frame) frame = requestAnimationFrame(update);
     };
 
+    window.addEventListener("resize", onResize, { passive: true });
     el.addEventListener("pointermove", move, { passive: true });
     el.addEventListener("pointerleave", reset);
     query.addEventListener("change", reset);
 
     return () => {
       if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerleave", reset);
       query.removeEventListener("change", reset);

@@ -362,7 +362,7 @@ Message: "${message}"`;
 
   const submissionId = buildSubmissionId();
   const dateTime = formatIstTimestamp();
-  const status = "New Inquiry";
+  const status = "New";
 
   const sanitizedRecord = {
     submissionId,
@@ -377,7 +377,10 @@ Message: "${message}"`;
   };
 
   try {
-    const persistence = await saveInquiryToGoogleSheets(sanitizedRecord);
+    const persistence = await saveInquiryToGoogleSheets({
+      ...sanitizedRecord,
+      aiValidation: { classification: spamCheck.classification || "RELEVANT" },
+    });
 
     if (!persistence.configured) {
       return {
@@ -386,7 +389,7 @@ Message: "${message}"`;
           ok: false,
           notConfigured: true,
           error:
-            "Google Sheets database credentials are not configured on the server yet (GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_PRIVATE_KEY, GOOGLE_SHEETS_SPREADSHEET_ID). Please email or call Sarthak directly using the options below.",
+            "Google Sheets database is not connected yet. Set GOOGLE_APPS_SCRIPT_URL on the server, or email or call Sarthak directly using the options below.",
         },
       };
     }

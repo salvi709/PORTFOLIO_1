@@ -50,7 +50,10 @@ export default function GitHubSection() {
     duration: 0.65,
   });
 
-  const [row1, row2] = useMemo(() => buildMarqueeRows(skillCategories), []);
+  const [row1Double, row2Double] = useMemo(() => {
+    const [r1, r2] = buildMarqueeRows(skillCategories);
+    return [[...r1, ...r1], [...r2, ...r2]];
+  }, []);
 
   const [githubState, setGithubState] = useState({
     status: "loading", // 'loading' | 'ready' | 'error'
@@ -59,7 +62,7 @@ export default function GitHubSection() {
     refreshing: false,
   });
 
-  const [hoveredDay, setHoveredDay] = useState(null);
+  const gridNoteRef = useRef(null);
 
   const loadGithub = useCallback(async ({ forceRefresh = false } = {}) => {
     setGithubState((prev) => ({
@@ -89,11 +92,31 @@ export default function GitHubSection() {
 
   useEffect(() => {
     let active = true;
-    const init = async () => {
-      if (!active) return;
-      await loadGithub({ forceRefresh: false });
+    let initialLoaded = false;
+
+    const triggerInitialLoad = () => {
+      if (!active || initialLoaded) return;
+      initialLoaded = true;
+      loadGithub({ forceRefresh: false });
     };
-    init();
+
+    const el = section.current;
+    let observer = null;
+    if (el && "IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry.isIntersecting) {
+            triggerInitialLoad();
+            observer?.disconnect();
+          }
+        },
+        { rootMargin: "700px 0px" }
+      );
+      observer.observe(el);
+    }
+
+    // Fallback background sync after initial hero load settles
+    const fallbackTimer = window.setTimeout(triggerInitialLoad, 3800);
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -103,6 +126,8 @@ export default function GitHubSection() {
 
     return () => {
       active = false;
+      observer?.disconnect();
+      window.clearTimeout(fallbackTimer);
       window.clearInterval(intervalId);
     };
   }, [loadGithub]);
@@ -119,6 +144,23 @@ export default function GitHubSection() {
   const profile = githubState.data?.profile || null;
   const calendar = githubState.data?.calendar || null;
   const profileUrl = profile?.profileUrl || profileConfig.githubUrl;
+  const defaultNoteText = calendar
+    ? `Live GitHub calendar (${calendar.totalContributions} contributions in the last 12 months)`
+    : "Connected directly to GitHub profile";
+
+  const handleCellMouseOver = useCallback((e) => {
+    const cell = e.target.closest("[data-gh-date]");
+    if (!cell || !gridNoteRef.current) return;
+    const date = cell.dataset.ghDate;
+    const level = Number(cell.dataset.ghLevel || 0);
+    gridNoteRef.current.textContent = `${date} — ${ACTIVITY_LABELS[level] || "Activity"}`;
+  }, []);
+
+  const handleCellMouseLeave = useCallback(() => {
+    if (gridNoteRef.current) {
+      gridNoteRef.current.textContent = defaultNoteText;
+    }
+  }, [defaultNoteText]);
 
   return (
     <section
@@ -222,7 +264,11 @@ export default function GitHubSection() {
                 ))}
               </div>
 
-              <div className="gh-cells">
+              <div
+                className="gh-cells"
+                onMouseOver={handleCellMouseOver}
+                onMouseLeave={handleCellMouseLeave}
+              >
                 {rows.map((row, ri) => (
                   <div key={ri} className="gh-row">
                     {row.map((cell, ci) =>
@@ -231,8 +277,8 @@ export default function GitHubSection() {
                           key={cell.date}
                           className={`gh-cell gh-cell--l${cell.level}`}
                           title={`${cell.date} · ${ACTIVITY_LABELS[cell.level] || "Activity"}`}
-                          onMouseEnter={() => setHoveredDay(cell)}
-                          onMouseLeave={() => setHoveredDay(null)}
+                          data-gh-date={cell.date}
+                          data-gh-level={cell.level}
                           aria-hidden="true"
                         />
                       ) : (
@@ -275,12 +321,8 @@ export default function GitHubSection() {
         )}
 
         <div className="gh-grid-footer">
-          <p className="gh-grid-note">
-            {hoveredDay
-              ? `${hoveredDay.date} — ${ACTIVITY_LABELS[hoveredDay.level] || "Activity"}`
-              : calendar
-                ? `Live GitHub calendar (${calendar.totalContributions} contributions in the last 12 months)`
-                : "Connected directly to GitHub profile"}
+          <p ref={gridNoteRef} className="gh-grid-note">
+            {defaultNoteText}
           </p>
           <div className="gh-legend" aria-hidden="true">
             <span>Less</span>
@@ -358,7 +400,7 @@ export default function GitHubSection() {
       <div className="gh-marquee-wrap" aria-hidden="true">
         <div className="gh-marquee gh-marquee--fwd">
           <div className="gh-marquee-track">
-            {[...row1, ...row1].map((skill, i) => (
+            {row1Double.map((skill, i) => (
               <span key={i} className="gh-skill-chip">
                 {skill}
               </span>
@@ -367,7 +409,7 @@ export default function GitHubSection() {
         </div>
         <div className="gh-marquee gh-marquee--rev">
           <div className="gh-marquee-track">
-            {[...row2, ...row2].map((skill, i) => (
+            {row2Double.map((skill, i) => (
               <span key={i} className="gh-skill-chip">
                 {skill}
               </span>
