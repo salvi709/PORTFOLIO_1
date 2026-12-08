@@ -25,7 +25,10 @@ const SPREADSHEET_ID = "PASTE_YOUR_SPREADSHEET_ID_HERE";
 // 2. Target tab name inside the "Portfolio Leads" spreadsheet
 const SHEET_TAB_NAME = "Contacts";
 
-// 3. Exact expected column headers (order and text must match)
+// 3. Recipient email for inquiry notifications (falls back to script owner's email if blank)
+const NOTIFICATION_EMAIL = "draque.67907@gmail.com";
+
+// 4. Exact expected column headers (order and text must match)
 const EXPECTED_HEADERS = [
   "Submission ID",
   "Date & Time",
@@ -38,7 +41,7 @@ const EXPECTED_HEADERS = [
   "Status"
 ];
 
-// 4. Strictly allowed inquiry categories
+// 5. Strictly allowed inquiry categories
 const ALLOWED_INQUIRY_TYPES = [
   "Freelance opportunity",
   "Website development",
@@ -50,7 +53,7 @@ const ALLOWED_INQUIRY_TYPES = [
   "Other"
 ];
 
-// 5. Input length limits
+// 6. Input length limits
 const LIMITS = {
   fullNameMin: 2,
   fullNameMax: 100,
@@ -63,10 +66,39 @@ const LIMITS = {
   messageMax: 3000
 };
 
-// 6. Rate-limit & duplicate-protection windows
+// 7. Rate-limit & duplicate-protection windows
 const RATE_LIMIT_MAX_REQUESTS = 5;
 const RATE_LIMIT_WINDOW_SECONDS = 600; // 10 minutes
 const DUPLICATE_WINDOW_SECONDS = 180;  // 3 minutes
+
+/**
+ * ONE-CLICK AUTHORIZATION & SETUP VERIFICATION
+ * Run this function manually once inside the Apps Script editor (Run -> authorizeAndTestSetup)
+ * to trigger Google's permission consent screen for both Google Sheets and MailApp,
+ * and verify your Spreadsheet ID and Contacts sheet headers.
+ */
+function authorizeAndTestSetup() {
+  if (!isSpreadsheetConfigured()) {
+    throw new Error("Please replace PASTE_YOUR_SPREADSHEET_ID_HERE with your actual Google Spreadsheet ID before running setup.");
+  }
+
+  const sheet = getValidatedContactsSheet();
+  const recipient = resolveNotificationRecipient();
+  const remainingQuota = MailApp.getRemainingDailyQuota();
+
+  Logger.log("Authorization & Setup OK!");
+  Logger.log("Spreadsheet tab verified: " + sheet.getName() + " (rows: " + sheet.getLastRow() + ")");
+  Logger.log("Notification recipient: " + recipient);
+  Logger.log("Remaining MailApp daily quota: " + remainingQuota);
+
+  return {
+    ok: true,
+    sheetName: sheet.getName(),
+    rows: sheet.getLastRow(),
+    recipient: recipient,
+    remainingEmailQuota: remainingQuota
+  };
+}
 
 /**
  * Health-check endpoint (HTTP GET)
@@ -81,41 +113,31 @@ function doGet() {
     ok: configured,
     service: "Portfolio Contact Form API",
     status: configured ? "online" : "unavailable",
+    sheetConfigured: configured,
     timestamp: formatDateTime(new Date())
   });
 }
 
 /**
  * Form submission endpoint (HTTP POST)
+ * Supports both JSON (application/json, text/plain) and URL-encoded (application/x-www-form-urlencoded) payloads.
  */
 function doPost(e) {
   try {
-    if (!e || !e.postData || !e.postData.contents) {
+    const parsed = extractRequestPayload(e);
+    if (!parsed.ok) {
       return jsonResponse({
         ok: false,
-        error: "Empty request body. Send a valid JSON payload."
+        error: parsed.error
       });
     }
 
-    let data;
-    try {
-      data = JSON.parse(e.postData.contents);
-    } catch (parseErr) {
-      return jsonResponse({
-        ok: false,
-        error: "Malformed JSON payload."
-      });
-    }
-
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return jsonResponse({
-        ok: false,
-        error: "Invalid payload format. Expected a JSON object."
-      });
-    }
+    const data = parsed.data;
+    const isFormUrlEncoded = parsed.isFormUrlEncoded;
 
     // Optional health-check action
-    if (data.action === "ping") {
+    const action = decodeAndCleanInput(data.action, isFormUrlEncoded).toLowerCase();
+    if (action === "ping") {
       const configured = isSpreadsheetConfigured();
       return jsonResponse({
         ok: configured,
@@ -132,13 +154,19 @@ function doPost(e) {
       });
     }
 
-    // 2. Normalize and extract user-supplied fields
-    const rawFullName = cleanText(data.fullName !== undefined ? data.fullName : data.name);
-    const rawEmail = cleanText(data.email).toLowerCase();
-    const rawPhone = cleanText(data.phone);
-    const rawInquiryType = cleanText(data.inquiryType || data.projectType);
-    const rawSubject = cleanText(data.subject);
-    const rawMessage = cleanText(data.message);
+    // 2. Decode, clean, and normalize all user-supplied fields
+    const rawFullName = decodeAndCleanInput(
+      data.fullName !== undefined ? data.fullName : data.name,
+      isFormUrlEncoded
+    );
+    const rawEmail = decodeAndCleanInput(data.email, isFormUrlEncoded).toLowerCase();
+    const rawPhone = decodeAndCleanInput(data.phone, isFormUrlEncoded);
+    const rawInquiryType = decodeAndCleanInput(
+      data.inquiryType !== undefined ? data.inquiryType : data.projectType,
+      isFormUrlEncoded
+    );
+    const rawSubject = decodeAndCleanInput(data.subject, isFormUrlEncoded);
+    const rawMessage = decodeAndCleanInput(data.message, isFormUrlEncoded);
 
     // 3. Validate all required fields, formats & length limits
     if (!rawFullName || rawFullName.length < LIMITS.fullNameMin || rawFullName.length > LIMITS.fullNameMax) {
@@ -178,7 +206,8 @@ function doPost(e) {
       });
     }
 
-    if (!rawSubject || rawSubject.length < LIMITS.subjectMin || rawSubject.length > LIMITS.subjectMax) {
+    const effectiveSubject = rawSubject || (inquiryType + " Inquiry");
+    if (effectiveSubject.length < LIMITS.subjectMin || effectiveSubject.length > LIMITS.subjectMax) {
       return jsonResponse({
         ok: false,
         error: "Subject is required (2 to 140 characters)."
@@ -217,6 +246,11 @@ function doPost(e) {
       });
     }
 
+    let submissionId;
+    let dateTime;
+    let status;
+    let rowNumber;
+
     try {
       const cache = CacheService.getScriptCache();
       const rateKey = "rate_" + shortHash(rawEmail);
@@ -230,7 +264,7 @@ function doPost(e) {
       }
 
       const duplicateKey = "dup_" + shortHash(
-        rawEmail + "|" + inquiryType.toLowerCase() + "|" + rawSubject.toLowerCase() + "|" + rawMessage.toLowerCase()
+        rawEmail + "|" + inquiryType.toLowerCase() + "|" + effectiveSubject.toLowerCase() + "|" + rawMessage.toLowerCase()
       );
       if (cache.get(duplicateKey)) {
         return jsonResponse({
@@ -241,10 +275,11 @@ function doPost(e) {
       }
 
       // 6. Always generate Submission ID, Date & Time, and Status strictly on the server
-      const submissionId = generateSubmissionId();
-      const dateTime = formatDateTime(new Date());
-      const status = "New";
+      submissionId = generateSubmissionId();
+      dateTime = formatDateTime(new Date());
+      status = "New";
 
+      const displayPhone = rawPhone || "Not provided";
       const row = [
         sanitizeCell(submissionId),
         sanitizeCell(dateTime),
@@ -252,7 +287,7 @@ function doPost(e) {
         sanitizeCell(rawEmail),
         rawPhone ? sanitizeCell(rawPhone) : "Not provided",
         sanitizeCell(inquiryType),
-        sanitizeCell(rawSubject),
+        sanitizeCell(effectiveSubject),
         sanitizeCell(rawMessage),
         status
       ];
@@ -260,23 +295,41 @@ function doPost(e) {
       // 7. Open and validate the Contacts sheet schema before writing
       const sheet = getValidatedContactsSheet();
       sheet.appendRow(row);
-      const rowNumber = sheet.getLastRow();
+      rowNumber = sheet.getLastRow();
 
       // 8. Persist rate-limit & duplicate keys atomically under the same lock
       cache.put(rateKey, String(recentCount + 1), RATE_LIMIT_WINDOW_SECONDS);
       cache.put(duplicateKey, "1", DUPLICATE_WINDOW_SECONDS);
-
-      return jsonResponse({
-        ok: true,
-        message: "Inquiry saved successfully.",
-        submissionId: submissionId,
-        dateTime: dateTime,
-        status: status,
-        rowNumber: rowNumber
-      });
     } finally {
       lock.releaseLock();
     }
+
+    // 9. Send clean HTML + plain-text email notification (with validated Reply-To)
+    let emailSent = false;
+    try {
+      emailSent = sendInquiryNotificationEmail({
+        submissionId: submissionId,
+        dateTime: dateTime,
+        fullName: rawFullName,
+        email: rawEmail,
+        phone: rawPhone || "Not provided",
+        inquiryType: inquiryType,
+        subject: effectiveSubject,
+        message: rawMessage
+      });
+    } catch (mailErr) {
+      Logger.log("Notification email failed for " + submissionId + ": " + (mailErr && mailErr.message ? mailErr.message : mailErr));
+    }
+
+    return jsonResponse({
+      ok: true,
+      message: "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
+      submissionId: submissionId,
+      dateTime: dateTime,
+      status: status,
+      rowNumber: rowNumber,
+      emailSent: emailSent
+    });
   } catch (err) {
     Logger.log("doPost internal error: " + (err && err.stack ? err.stack : err));
     return jsonResponse({
@@ -284,6 +337,315 @@ function doPost(e) {
       error: "Unable to process your inquiry right now. Please try again later."
     });
   }
+}
+
+/**
+ * Parses incoming JSON or application/x-www-form-urlencoded POST requests cleanly.
+ */
+function extractRequestPayload(e) {
+  if (!e) {
+    return { ok: false, error: "Empty request received." };
+  }
+
+  const rawBody = e.postData && e.postData.contents ? String(e.postData.contents) : "";
+  const contentType = e.postData && e.postData.type ? String(e.postData.type).toLowerCase() : "";
+
+  // Case A: Explicit URL-encoded form submission
+  if (contentType.indexOf("application/x-www-form-urlencoded") !== -1) {
+    const formObj = parseFormUrlEncoded(rawBody);
+    const merged = mergeParams(formObj, e.parameter);
+    return { ok: true, data: merged, isFormUrlEncoded: true };
+  }
+
+  // Case B: Raw body present — try JSON first, then URL-encoded key=value fallback
+  if (rawBody) {
+    const trimmed = rawBody.trim();
+    if (trimmed.charAt(0) === "{" || contentType.indexOf("application/json") !== -1) {
+      try {
+        const parsedJson = JSON.parse(trimmed);
+        if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+          return { ok: false, error: "Invalid payload format. Expected a JSON object." };
+        }
+        return { ok: true, data: parsedJson, isFormUrlEncoded: false };
+      } catch (jsonErr) {
+        return { ok: false, error: "Malformed JSON payload." };
+      }
+    }
+
+    if (trimmed.indexOf("=") !== -1) {
+      const formObj = parseFormUrlEncoded(rawBody);
+      const merged = mergeParams(formObj, e.parameter);
+      return { ok: true, data: merged, isFormUrlEncoded: true };
+    }
+
+    return { ok: false, error: "Unsupported request body format." };
+  }
+
+  // Case C: Parameters populated via e.parameter
+  if (e.parameter && Object.keys(e.parameter).length > 0) {
+    return { ok: true, data: mergeParams({}, e.parameter), isFormUrlEncoded: true };
+  }
+
+  return { ok: false, error: "Empty request body. Send JSON or URL-encoded form data." };
+}
+
+function parseFormUrlEncoded(body) {
+  const result = {};
+  if (!body) return result;
+  const pairs = String(body).split("&");
+  for (let i = 0; i < pairs.length; i++) {
+    const pair = pairs[i];
+    if (!pair) continue;
+    const eqIndex = pair.indexOf("=");
+    const rawKey = eqIndex === -1 ? pair : pair.slice(0, eqIndex);
+    const rawVal = eqIndex === -1 ? "" : pair.slice(eqIndex + 1);
+    const key = safeDecodeFormComponent(rawKey);
+    const val = safeDecodeFormComponent(rawVal);
+    if (key) {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+function mergeParams(primary, fallback) {
+  const out = {};
+  if (fallback && typeof fallback === "object") {
+    const fKeys = Object.keys(fallback);
+    for (let i = 0; i < fKeys.length; i++) {
+      out[fKeys[i]] = fallback[fKeys[i]];
+    }
+  }
+  if (primary && typeof primary === "object") {
+    const pKeys = Object.keys(primary);
+    for (let i = 0; i < pKeys.length; i++) {
+      out[pKeys[i]] = primary[pKeys[i]];
+    }
+  }
+  return out;
+}
+
+function safeDecodeFormComponent(str) {
+  if (str === null || str === undefined) return "";
+  const plusAsSpace = String(str).replace(/\+/g, " ");
+  try {
+    return decodeURIComponent(plusAsSpace.replace(/%(?![0-9a-fA-F]{2})/g, "%25"));
+  } catch (err) {
+    return plusAsSpace;
+  }
+}
+
+/**
+ * Decodes URL-encoded fragments, HTML entities (e.g. &#x20;, &amp;),
+ * and strips unnecessary escape characters / backslashes safely.
+ */
+function decodeAndCleanInput(value, decodePlus) {
+  if (value === null || value === undefined) return "";
+  let str = String(value)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/\r\n?/g, "\n");
+
+  if (decodePlus) {
+    str = str.replace(/\+/g, " ");
+  }
+
+  if (/%[0-9a-fA-F]{2}/.test(str)) {
+    try {
+      str = decodeURIComponent(str.replace(/%(?![0-9a-fA-F]{2})/g, "%25"));
+    } catch (err) {
+      // Keep original string if malformed percent sequence
+    }
+  }
+
+  str = decodeHtmlEntities(str);
+
+  // Strip unnecessary escape backslashes and literal newline artifacts
+  str = str
+    .replace(/\\r\\n|\\n/g, "\n")
+    .replace(/\\(["'])/g, "$1")
+    .replace(/\\\\/g, "\\")
+    .replace(/\\\n/g, "\n")
+    .replace(/\\$/g, "");
+
+  return str.trim();
+}
+
+function decodeHtmlEntities(str) {
+  const named = {
+    "&nbsp;": " ",
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+    "&apos;": "'"
+  };
+
+  return str
+    .replace(/&(nbsp|amp|lt|gt|quot|apos);/gi, function (match) {
+      return named[match.toLowerCase()] || match;
+    })
+    .replace(/&#x([0-9a-fA-F]{1,6});/g, function (match, hex) {
+      const code = parseInt(hex, 16);
+      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    })
+    .replace(/&#(\d{1,7});/g, function (match, dec) {
+      const code = parseInt(dec, 10);
+      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    });
+}
+
+/**
+ * Sends a clean, responsive HTML notification email with a plain-text fallback.
+ * Strictly guards against email header injection and HTML injection.
+ */
+function sendInquiryNotificationEmail(inquiry) {
+  const recipient = resolveNotificationRecipient();
+  if (!recipient || !isValidEmail(recipient)) {
+    Logger.log("Email notification skipped: recipient email is invalid.");
+    return false;
+  }
+
+  const clientName = safeDisplayValue(inquiry.fullName, "Website Visitor");
+  const clientEmail = isValidEmail(inquiry.email) ? sanitizeEmailHeader(inquiry.email) : "";
+  const clientPhone = safeDisplayValue(inquiry.phone, "Not provided");
+  const inquiryType = safeDisplayValue(inquiry.inquiryType, "General inquiry");
+  const inquiryMessage = safeDisplayValue(inquiry.message, "(No message provided)");
+  const submissionId = safeDisplayValue(inquiry.submissionId, "Recorded");
+  const dateTime = safeDisplayValue(inquiry.dateTime, formatDateTime(new Date()));
+
+  const emailSubject = sanitizeEmailHeader("New Portfolio Inquiry \u2013 " + inquiryType);
+
+  const plainBody = [
+    "NEW PORTFOLIO INQUIRY",
+    "",
+    "Hello Sarthak,",
+    "",
+    "You have received a new inquiry through your portfolio website.",
+    "",
+    "CLIENT DETAILS",
+    "Name: " + clientName,
+    "Email: " + (clientEmail || "Not provided"),
+    "Phone: " + clientPhone,
+    "",
+    "INQUIRY DETAILS",
+    "Service: " + inquiryType,
+    "Message: " + inquiryMessage,
+    "",
+    "RESPONSE",
+    "You can reply directly to this email to contact the client.",
+    "",
+    "Regards,",
+    "Portfolio Contact System"
+  ].join("\n");
+
+  const escName = escapeHtml(clientName);
+  const escEmail = escapeHtml(clientEmail || "Not provided");
+  const escPhone = escapeHtml(clientPhone);
+  const escType = escapeHtml(inquiryType);
+  const escMessageHtml = escapeHtml(inquiryMessage).replace(/\n/g, "<br>");
+  const escSubmissionId = escapeHtml(submissionId);
+  const escDateTime = escapeHtml(dateTime);
+
+  const emailLinkHtml = clientEmail
+    ? '<a href="mailto:' + escapeHtml(encodeURIComponent(clientEmail).replace(/%40/g, "@")) + '" style="color:#6d28d9;text-decoration:none;font-weight:600;">' + escEmail + "</a>"
+    : escEmail;
+
+  const phoneLinkHtml = inquiry.phone && inquiry.phone !== "Not provided"
+    ? '<a href="tel:' + escapeHtml(inquiry.phone.replace(/[^\d+]/g, "")) + '" style="color:#18181b;text-decoration:none;">' + escPhone + "</a>"
+    : '<span style="color:#71717a;">Not provided</span>';
+
+  const htmlBody = [
+    '<!DOCTYPE html>',
+    '<html lang="en">',
+    '<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>',
+    '<body style="margin:0;padding:0;background-color:#f4f4f8;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">',
+    '  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f4f8;padding:28px 14px;">',
+    '    <tr>',
+    '      <td align="center">',
+    '        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e4e4e7;box-shadow:0 4px 18px rgba(17,17,24,0.06);">',
+    '          <tr>',
+    '            <td style="background:linear-gradient(135deg,#ec4899 0%,#8b5cf6 100%);padding:22px 28px;">',
+    '              <p style="margin:0;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#fdf2f8;font-weight:700;">NEW PORTFOLIO INQUIRY</p>',
+    '              <h1 style="margin:6px 0 0;font-size:21px;line-height:1.3;color:#ffffff;font-weight:700;">' + escType + '</h1>',
+    '            </td>',
+    '          </tr>',
+    '          <tr>',
+    '            <td style="padding:26px 28px 20px;">',
+    '              <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#18181b;">Hello Sarthak,</p>',
+    '              <p style="margin:0 0 22px;font-size:15px;line-height:1.6;color:#3f3f46;">You have received a new inquiry through your portfolio website.</p>',
+    '              <p style="margin:0 0 10px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#6d28d9;font-weight:700;">CLIENT DETAILS</p>',
+    '              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#faf9fc;border:1px solid #ece9f5;border-radius:10px;margin-bottom:22px;">',
+    '                <tr><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:13px;color:#71717a;width:96px;font-weight:600;">Name</td><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:14px;color:#18181b;font-weight:600;">' + escName + '</td></tr>',
+    '                <tr><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:13px;color:#71717a;font-weight:600;">Email</td><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:14px;">' + emailLinkHtml + '</td></tr>',
+    '                <tr><td style="padding:12px 16px;font-size:13px;color:#71717a;font-weight:600;">Phone</td><td style="padding:12px 16px;font-size:14px;">' + phoneLinkHtml + '</td></tr>',
+    '              </table>',
+    '              <p style="margin:0 0 10px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#6d28d9;font-weight:700;">INQUIRY DETAILS</p>',
+    '              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#faf9fc;border:1px solid #ece9f5;border-radius:10px;margin-bottom:22px;">',
+    '                <tr><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:13px;color:#71717a;width:96px;font-weight:600;">Service</td><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:14px;color:#18181b;font-weight:600;">' + escType + '</td></tr>',
+    '                <tr><td style="padding:14px 16px;font-size:13px;color:#71717a;vertical-align:top;font-weight:600;">Message</td><td style="padding:14px 16px;font-size:14px;line-height:1.65;color:#27272a;">' + escMessageHtml + '</td></tr>',
+    '              </table>',
+    '              <p style="margin:0 0 8px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#6d28d9;font-weight:700;">RESPONSE</p>',
+    '              <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#3f3f46;">You can reply directly to this email to contact the client.</p>',
+    '              <p style="margin:0;font-size:14px;line-height:1.6;color:#18181b;">Regards,<br><strong>Portfolio Contact System</strong></p>',
+    '            </td>',
+    '          </tr>',
+    '          <tr>',
+    '            <td style="background-color:#fafafa;border-top:1px solid #e4e4e7;padding:14px 28px;font-size:12px;color:#71717a;">',
+    '              ID: ' + escSubmissionId + ' &nbsp;&bull;&nbsp; Received: ' + escDateTime,
+    '            </td>',
+    '          </tr>',
+    '        </table>',
+    '      </td>',
+    '    </tr>',
+    '  </table>',
+    '</body>',
+    '</html>'
+  ].join("\n");
+
+  const mailOptions = {
+    to: recipient,
+    subject: emailSubject,
+    body: plainBody,
+    htmlBody: htmlBody,
+    name: "Portfolio Contact System"
+  };
+
+  if (clientEmail && isValidEmail(clientEmail)) {
+    mailOptions.replyTo = clientEmail;
+  }
+
+  MailApp.sendEmail(mailOptions);
+  return true;
+}
+
+function resolveNotificationRecipient() {
+  const configured = sanitizeEmailHeader(NOTIFICATION_EMAIL);
+  if (configured && isValidEmail(configured)) {
+    return configured;
+  }
+  const ownerEmail = Session.getEffectiveUser().getEmail();
+  return sanitizeEmailHeader(ownerEmail);
+}
+
+function sanitizeEmailHeader(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).replace(/[\r\n\0\u0000-\u001F\u007F]/g, " ").trim();
+}
+
+function safeDisplayValue(value, fallback) {
+  const str = decodeAndCleanInput(value, false);
+  return str || fallback;
+}
+
+function escapeHtml(value) {
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /**
@@ -370,7 +732,10 @@ function sanitizeCell(value) {
 }
 
 function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+  if (!email) return false;
+  const cleaned = String(email).trim();
+  if (/[\r\n\0]/.test(cleaned)) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned);
 }
 
 function isValidOptionalPhone(phone) {

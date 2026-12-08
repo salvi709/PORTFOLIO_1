@@ -1,40 +1,70 @@
-# Google Sheets Integration Setup Guide (Google Apps Script)
-### Portfolio Leads — Contacts Database
+# Google Sheets & Email Notification Setup Guide (Google Apps Script)
+### Portfolio Leads — Contacts Database & Email Alerts
 
-Follow these steps to connect your **Portfolio Leads** Google Spreadsheet (`Contacts` tab) using the standalone Google Apps Script Web App (`Code.gs`).
+Follow these steps to authorize, deploy, and connect your **Portfolio Leads** Google Spreadsheet (`Contacts` tab) and automatic HTML email notifications using **`google-apps-script/Code.gs`**.
 
 ---
 
-## Step 1: Copy Your Spreadsheet ID
+## Step 1: Sign in with the Correct Google Account
+
+Sign in to Google using **`draque.67907@gmail.com`** (the Google account that owns your **Portfolio Leads** spreadsheet and will send/receive inquiry notification emails).
+
+---
+
+## Step 2: Prepare Your Spreadsheet
 
 1. Open your Google Sheet named **`Portfolio Leads`** (or create it at [sheets.new](https://sheets.new)).
-2. Create or rename a tab to **`Contacts`** (if missing, the script creates **`Contacts`** automatically with the 9 column headers).
+2. Ensure the tab is named **`Contacts`** and Row 1 contains these 9 exact column headers (or leave the sheet empty so `authorizeAndTestSetup` creates them automatically):
+   `Submission ID` | `Date & Time` | `Full Name` | `Email` | `Phone` | `Inquiry Type` | `Subject` | `Message` | `Status`
 3. Copy the Spreadsheet ID from the URL:
    `https://docs.google.com/spreadsheets/d/` **`YOUR_SPREADSHEET_ID_HERE`** `/edit`
 
 ---
 
-## Step 2: Create the Standalone Apps Script Project
+## Step 3: Paste & Configure `Code.gs`
 
-1. Open [script.google.com](https://script.google.com) and click **New project**.
-2. Paste the full contents of **`google-apps-script/Code.gs`** into the editor.
-3. Replace `"PASTE_YOUR_SPREADSHEET_ID_HERE"` on line `SPREADSHEET_ID` with your actual Spreadsheet ID.
+1. Open your existing standalone script at [script.google.com](https://script.google.com) (or click **New project**).
+2. Replace the entire `Code.gs` contents with **`google-apps-script/Code.gs`**.
+3. Replace `"PASTE_YOUR_SPREADSHEET_ID_HERE"` in `SPREADSHEET_ID` with your actual Spreadsheet ID.
 4. Click **Save** (`Ctrl + S` / `Cmd + S`).
 
 ---
 
-## Step 3: Deploy as a Web App
+## Step 4: Trigger Google Authorization Manually First
 
-1. Click **Deploy** → **New deployment**.
-2. Click the gear icon next to **Select type** and choose **Web app**.
-3. Set:
-   - **Execute as**: **`Me`**
-   - **Who has access**: **`Anyone`**
-4. Click **Deploy**, authorize spreadsheet access when prompted, and copy the `/exec` Web App URL.
+1. In the Apps Script editor toolbar, select **`authorizeAndTestSetup`** from the function dropdown (next to **Debug**).
+2. Click **Run**.
+3. When the **"Authorization required"** dialog opens:
+   - Click **Review permissions**.
+   - Choose **`draque.67907@gmail.com`**.
+   - If Google shows *"Google hasn't verified this app"*, click **Advanced** → **Go to [Project Name] (unsafe)**.
+   - Click **Allow** to grant both permissions:
+     - **See, edit, create, and delete all your Google Sheets spreadsheets** (writes inquiries to `Contacts`)
+     - **Send email as you** (sends formatted HTML inquiry alerts with client `Reply-To`)
+4. Check the **Execution log** at the bottom — confirm it prints `Authorization & Setup OK!`.
 
 ---
 
-## Step 4: Connect to Portfolio Backend
+## Step 5: Deploy (or Update) the Web App
+
+### First-Time Deployment
+1. Click **Deploy** → **New deployment**.
+2. Click the gear icon next to **Select type** and choose **Web app**.
+3. Set:
+   - **Execute as**: **`Me (draque.67907@gmail.com)`**
+   - **Who has access**: **`Anyone`**
+4. Click **Deploy** and copy the **`/exec`** Web App URL.
+
+### Updating an Existing Deployment After Code Changes
+> Editing `Code.gs` alone does **not** update your live `/exec` URL. You must publish a new version:
+1. Click **Deploy** → **Manage deployments**.
+2. Click the **Edit** (pencil) icon on your active Web App deployment.
+3. Under **Version**, choose **New version**.
+4. Confirm **Execute as: Me** and **Who has access: Anyone**, then click **Deploy**.
+
+---
+
+## Step 6: Connect to Portfolio Backend
 
 Set **`GOOGLE_APPS_SCRIPT_URL`** in your server environment variables / hosting secrets (never prefixed with `VITE_`):
 

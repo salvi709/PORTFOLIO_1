@@ -32,7 +32,8 @@ async function postToEndpoint(payload, timeoutMs = 18000) {
 
     if (!res.ok) {
       const err = new Error(
-        parsed?.error || text || `Server returned HTTP status ${res.status}`
+        parsed?.error ||
+          "Something went wrong while submitting your inquiry. Please try again."
       );
       err.status = res.status;
       err.notConfigured = Boolean(parsed?.notConfigured);
@@ -40,8 +41,10 @@ async function postToEndpoint(payload, timeoutMs = 18000) {
       throw err;
     }
 
-    if (!parsed) {
-      throw new Error("Received an unexpected response from the inquiry server.");
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error(
+        "Something went wrong while submitting your inquiry. Please try again."
+      );
     }
 
     return parsed;
@@ -49,12 +52,12 @@ async function postToEndpoint(payload, timeoutMs = 18000) {
     clearTimeout(timer);
     if (err.name === "AbortError") {
       throw new Error(
-        "Request timed out. The server took too long to respond. Please try again."
+        "Request timed out while submitting your inquiry. Please try again."
       );
     }
     if (err instanceof TypeError) {
       throw new Error(
-        "Unable to reach the inquiry server. Please retry or contact Sarthak directly via email or phone below."
+        "Something went wrong while reaching the server. Please try again or reach out via Gmail or phone below."
       );
     }
     throw err;

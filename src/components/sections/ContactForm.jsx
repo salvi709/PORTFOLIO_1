@@ -286,16 +286,40 @@ export default function ContactForm() {
       });
 
       if (response && response.ok) {
+        const submittedSummary = {
+          ...response,
+          submittedName: name,
+          submittedEmail: email,
+          submittedInquiryType: response.inquiryType || inquiryType,
+        };
+        setFormData({
+          name: "",
+          email: "",
+          phone: "",
+          inquiryType: "",
+          subject: "",
+          message: "",
+          website: "",
+        });
+        setAiState({
+          status: "idle",
+          feedback: "",
+          suggestion: null,
+          improving: false,
+          showSuggestion: false,
+          lastCheckedMessage: "",
+        });
         setSubmitState({
           status: "success",
           message:
             response.message ||
-            "Your inquiry has been saved to Sarthak's Google Sheet.",
-          resultData: response,
+            "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
+          resultData: submittedSummary,
         });
       } else {
         throw new Error(
-          response?.error || "Failed to save inquiry to Google Sheets."
+          response?.error ||
+            "Something went wrong while submitting your inquiry. Please try again."
         );
       }
     } catch (err) {
@@ -304,7 +328,7 @@ export default function ContactForm() {
         status: "error",
         message:
           err?.message ||
-          "Could not save inquiry to Google Sheets right now. Please retry or email directly below.",
+          "Something went wrong while submitting your inquiry. Please try again.",
         resultData: null,
       });
     } finally {
@@ -313,21 +337,30 @@ export default function ContactForm() {
   };
 
   const getPrefilledMailtoHref = () => {
-    const subjectLine = formData.subject.trim()
-      ? `${profileConfig.emailSubject} — ${formData.subject.trim()}`
-      : `${profileConfig.emailSubject}${formData.inquiryType ? ` (${formData.inquiryType})` : ""}`;
+    const cleanInquiryType = formData.inquiryType || "General inquiry";
+    const cleanSubject = formData.subject.trim();
+    const subjectLine = cleanSubject
+      ? `New Portfolio Inquiry - ${cleanInquiryType} (${cleanSubject})`
+      : `New Portfolio Inquiry - ${cleanInquiryType}`;
     const body = [
-      `Hi Sarthak,`,
-      ``,
-      formData.message.trim() || "(Write your inquiry here)",
-      ``,
+      "NEW PORTFOLIO INQUIRY",
+      "",
+      "Hello Sarthak,",
+      "",
+      "You have received a new inquiry through your portfolio website.",
+      "",
+      "CLIENT DETAILS",
       `Name: ${formData.name.trim() || "Not provided"}`,
       `Email: ${formData.email.trim() || "Not provided"}`,
-      formData.phone.trim() ? `Phone: ${formData.phone.trim()}` : null,
-      `Inquiry type: ${formData.inquiryType || "General inquiry"}`,
-    ]
-      .filter((line) => line !== null)
-      .join("\n");
+      `Phone: ${formData.phone.trim() || "Not provided"}`,
+      "",
+      "INQUIRY DETAILS",
+      `Service: ${cleanInquiryType}`,
+      `Message: ${formData.message.trim() || "(Write your inquiry here)"}`,
+      "",
+      "Regards,",
+      formData.name.trim() || "Portfolio Visitor",
+    ].join("\n");
 
     return buildMailtoHref({ subject: subjectLine, body });
   };
@@ -361,11 +394,18 @@ export default function ContactForm() {
     <div ref={root} className="contact-form-extension" data-story-extra>
       {submitState.status === "success" ? (
         <div className="contact-result-card success" role="status">
-          <h3 className="contact-result-heading">Inquiry Recorded.</h3>
+          <h3 className="contact-result-heading">Inquiry Received.</h3>
           <p className="contact-result-body">
-            Thank you, <strong>{formData.name}</strong>. Your inquiry has been
-            saved directly to Sarthak&apos;s Google Sheet. Expect a response at{" "}
-            <em>{formData.email}</em> within 24–48 hours.
+            {submitState.message}{" "}
+            {submitState.resultData?.submittedEmail ? (
+              <>
+                Expect a reply at <em>{submitState.resultData.submittedEmail}</em>
+                {submitState.resultData?.submittedName
+                  ? `, ${submitState.resultData.submittedName}`
+                  : ""}
+                .
+              </>
+            ) : null}
           </p>
           <div className="contact-result-meta">
             <span>
@@ -379,8 +419,8 @@ export default function ContactForm() {
             <span>
               Inquiry Type:{" "}
               <strong>
-                {submitState.resultData?.inquiryType ||
-                  formData.inquiryType ||
+                {submitState.resultData?.submittedInquiryType ||
+                  submitState.resultData?.inquiryType ||
                   "General inquiry"}
               </strong>
             </span>

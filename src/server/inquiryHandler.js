@@ -58,21 +58,63 @@ function checkAndRecordDuplicate(fingerprint) {
   return false;
 }
 
-function sanitizeSheetCell(input) {
-  if (input === null || input === undefined) return "";
-  const cleaned = String(input)
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
-    .trim();
-  // Neutralize spreadsheet formula triggers (=, +, -, @, tab, CR)
-  if (/^[=+\-@\t\r]/.test(cleaned)) {
-    return `'${cleaned}`;
+function decodeHtmlEntities(str) {
+  const named = {
+    "&nbsp;": " ",
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+    "&apos;": "'",
+  };
+  return str
+    .replace(/&(nbsp|amp|lt|gt|quot|apos);/gi, (m) => named[m.toLowerCase()] || m)
+    .replace(/&#x([0-9a-fA-F]{1,6});/g, (m, hex) => {
+      const code = parseInt(hex, 16);
+      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    })
+    .replace(/&#(\d{1,7});/g, (m, dec) => {
+      const code = parseInt(dec, 10);
+      return code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    });
+}
+
+function safeDecodePercent(str) {
+  if (!/%[0-9a-fA-F]{2}/.test(str)) return str;
+  try {
+    return decodeURIComponent(str.replace(/%(?![0-9a-fA-F]{2})/g, "%25"));
+  } catch {
+    return str;
   }
-  return cleaned;
+}
+
+export function decodeAndCleanInput(input) {
+  if (input === null || input === undefined) return "";
+  let cleaned = String(input)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/\r\n?/g, "\n");
+
+  cleaned = safeDecodePercent(cleaned);
+  cleaned = decodeHtmlEntities(cleaned);
+
+  // Remove unnecessary escape backslashes (e.g. \n artifacts, trailing \ before newlines, \', \")
+  cleaned = cleaned
+    .replace(/\\r\\n|\\n/g, "\n")
+    .replace(/\\(["'])/g, "$1")
+    .replace(/\\\\/g, "\\")
+    .replace(/\\\n/g, "\n")
+    .replace(/\\$/g, "");
+
+  return cleaned.trim();
 }
 
 function normalizeInquiryType(raw) {
-  const val = String(raw || "").trim();
+  const val = decodeAndCleanInput(raw);
   if (ALLOWED_INQUIRY_TYPES.has(val)) return val;
+  for (const allowed of ALLOWED_INQUIRY_TYPES) {
+    if (allowed.toLowerCase() === val.toLowerCase()) return allowed;
+  }
   if (val.toLowerCase() === "something else") return "Other";
   if (val) return "Other";
   return "General inquiry";
@@ -180,8 +222,8 @@ export async function processInquiryPayload(rawData, clientIp = "unknown") {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
 
   if (action === "validate") {
-    const message = String(data.message || "").trim();
-    const projectType = String(data.projectType || data.inquiryType || "General inquiry");
+    const message = decodeAndCleanInput(data.message);
+    const projectType = decodeAndCleanInput(data.projectType || data.inquiryType || "General inquiry");
 
     if (apiKey && message.length >= 5) {
       try {
@@ -221,8 +263,8 @@ Respond ONLY with valid JSON:
   }
 
   if (action === "improve") {
-    const message = String(data.message || "").trim();
-    const projectType = String(data.projectType || data.inquiryType || "General inquiry");
+    const message = decodeAndCleanInput(data.message);
+    const projectType = decodeAndCleanInput(data.projectType || data.inquiryType || "General inquiry");
 
     if (!message) {
       return { status: 400, body: { ok: false, error: "Please write a brief message first." } };
@@ -245,7 +287,7 @@ Message: "${message}"`;
           const json = await resp.json();
           const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
           if (text) {
-            return { status: 200, body: { ok: true, improvedText: text } };
+            return { status: 200, body: { ok: true, improvedText: decodeAndCleanInput(text) } };
           }
         }
       } catch {
@@ -267,12 +309,12 @@ Message: "${message}"`;
   }
 
   // --- Submit Action: Full Server-Side Validation, Rate Limiting & Deduplication ---
-  const rawName = String(data.name || "").trim();
-  const rawEmail = String(data.email || "").trim().toLowerCase();
-  const rawPhone = String(data.phone || "").trim();
+  const rawName = decodeAndCleanInput(data.fullName !== undefined ? data.fullName : data.name);
+  const rawEmail = decodeAndCleanInput(data.email).toLowerCase();
+  const rawPhone = decodeAndCleanInput(data.phone);
   const rawInquiryType = normalizeInquiryType(data.inquiryType || data.projectType);
-  const rawSubject = String(data.subject || "").trim() || `${rawInquiryType} — Portfolio Inquiry`;
-  const rawMessage = String(data.message || "").trim();
+  const rawSubject = decodeAndCleanInput(data.subject);
+  const rawMessage = decodeAndCleanInput(data.message);
 
   if (rawName.length < 2 || rawName.length > 100) {
     return {
@@ -360,25 +402,21 @@ Message: "${message}"`;
     };
   }
 
-  const submissionId = buildSubmissionId();
-  const dateTime = formatIstTimestamp();
-  const status = "New";
-
-  const sanitizedRecord = {
-    submissionId,
-    dateTime,
-    fullName: sanitizeSheetCell(rawName),
-    email: sanitizeSheetCell(rawEmail),
-    phone: rawPhone ? sanitizeSheetCell(rawPhone) : "Not provided",
-    inquiryType: sanitizeSheetCell(rawInquiryType),
-    subject: sanitizeSheetCell(rawSubject),
-    message: sanitizeSheetCell(rawMessage),
-    status,
-  };
+  const fallbackSubmissionId = buildSubmissionId();
+  const fallbackDateTime = formatIstTimestamp();
+  const fallbackStatus = "New";
 
   try {
     const persistence = await saveInquiryToGoogleSheets({
-      ...sanitizedRecord,
+      submissionId: fallbackSubmissionId,
+      dateTime: fallbackDateTime,
+      fullName: rawName,
+      email: rawEmail,
+      phone: rawPhone, // Empty string when omitted; Apps Script validates & writes "Not provided"
+      inquiryType: rawInquiryType,
+      subject: rawSubject,
+      message: rawMessage,
+      status: fallbackStatus,
       aiValidation: { classification: spamCheck.classification || "RELEVANT" },
     });
 
@@ -389,7 +427,7 @@ Message: "${message}"`;
           ok: false,
           notConfigured: true,
           error:
-            "Google Sheets database is not connected yet. Set GOOGLE_APPS_SCRIPT_URL on the server, or email or call Sarthak directly using the options below.",
+            "Google Sheets database is not connected yet. Please configure GOOGLE_APPS_SCRIPT_URL on the server, or email or call Sarthak directly below.",
         },
       };
     }
@@ -398,21 +436,27 @@ Message: "${message}"`;
       status: 200,
       body: {
         ok: true,
-        message: "Your inquiry has been saved to Sarthak's Google Sheet.",
-        submissionId,
-        timestamp: dateTime,
+        message: "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
+        submissionId: persistence.submissionId || fallbackSubmissionId,
+        timestamp: persistence.dateTime || fallbackDateTime,
         inquiryType: rawInquiryType,
         subject: rawSubject,
-        submissionStatus: status,
+        submissionStatus: persistence.status || fallbackStatus,
+        rowNumber: persistence.rowNumber || null,
+        emailSent: Boolean(persistence.emailSent),
         backend: persistence.backend,
       },
     };
   } catch (err) {
+    const msg = String(err?.message || "");
+    const authRequired = /401|403|Unauthorized|Sign-In|Who has access/i.test(msg);
+    console.warn("[Inquiry Submission Notice]:", msg || "External endpoint unavailable.");
     return {
       status: 502,
       body: {
         ok: false,
-        error: err?.message || "Unable to save inquiry to Google Sheets right now.",
+        authRequired,
+        error: "Something went wrong while submitting your inquiry. Please try again.",
       },
     };
   }

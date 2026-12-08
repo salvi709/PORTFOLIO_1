@@ -19,10 +19,19 @@ export default async function handler(req, res) {
 
   let payload = req.body;
   if (typeof payload === "string") {
-    try {
-      payload = JSON.parse(payload || "{}");
-    } catch {
-      return res.status(400).json({ ok: false, error: "Invalid JSON payload." });
+    const contentType = String(req.headers?.["content-type"] || "").toLowerCase();
+    if (contentType.includes("application/x-www-form-urlencoded")) {
+      payload = Object.fromEntries(new URLSearchParams(payload));
+    } else {
+      try {
+        payload = JSON.parse(payload || "{}");
+      } catch {
+        if (payload.includes("=")) {
+          payload = Object.fromEntries(new URLSearchParams(payload));
+        } else {
+          return res.status(400).json({ ok: false, error: "Invalid JSON payload." });
+        }
+      }
     }
   }
 

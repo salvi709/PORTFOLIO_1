@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { processInquiryPayload } from "./src/server/inquiryHandler.js";
 import { fetchGithubActivity } from "./src/server/githubHandler.js";
+import { processAdminAction } from "./src/server/sheetsAdminService.js";
 import { profileConfig } from "./src/config/profileConfig.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +45,56 @@ const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const pathname = reqUrl.pathname;
 
+  if (pathname === "/api/admin") {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method === "GET") {
+      const result = await processAdminAction(
+        { action: "status" },
+        req.headers["authorization"] || ""
+      );
+      sendJson(res, result.status, result.body);
+      return;
+    }
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" });
+      return;
+    }
+
+    let body = "";
+    let size = 0;
+    let aborted = false;
+
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        aborted = true;
+        sendJson(res, 413, { ok: false, error: "Payload too large." });
+        req.destroy();
+        return;
+      }
+      body += chunk;
+    });
+
+    req.on("end", async () => {
+      if (aborted) return;
+      try {
+        const parsed = JSON.parse(body || "{}");
+        const result = await processAdminAction(
+          parsed,
+          req.headers["authorization"] || ""
+        );
+        sendJson(res, result.status, result.body);
+      } catch {
+        sendJson(res, 400, { ok: false, error: "Invalid request payload." });
+      }
+    });
+    return;
+  }
+
   if (pathname === "/api/inquiry") {
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -73,7 +124,21 @@ const server = http.createServer(async (req, res) => {
     req.on("end", async () => {
       if (aborted) return;
       try {
-        const parsed = JSON.parse(body || "{}");
+        const contentType = String(req.headers["content-type"] || "").toLowerCase();
+        let parsed;
+        if (contentType.includes("application/x-www-form-urlencoded")) {
+          parsed = Object.fromEntries(new URLSearchParams(body || ""));
+        } else {
+          try {
+            parsed = JSON.parse(body || "{}");
+          } catch {
+            if (body && body.includes("=")) {
+              parsed = Object.fromEntries(new URLSearchParams(body));
+            } else {
+              throw new Error("Invalid JSON");
+            }
+          }
+        }
         const result = await processInquiryPayload(parsed, getClientIp(req));
         sendJson(res, result.status, result.body);
       } catch {

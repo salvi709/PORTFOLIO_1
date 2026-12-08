@@ -1,31 +1,11 @@
 /**
  * Server-side Google Sheets Persistence via Google Apps Script Web App
- * Uses process.env.GOOGLE_APPS_SCRIPT_URL strictly on the server (never exposed to browser).
+ * Uses saved owner setup URL or process.env.GOOGLE_APPS_SCRIPT_URL strictly on the server.
  */
-
-const PLACEHOLDER_REGEX =
-  /YOUR_DEPLOYMENT_ID|YOUR_COPIED_ID|YOUR_SCRIPT_ID|REPLACE_ME|<[^>]+>/i;
+import { getActiveAppsScriptInfo } from "./sheetsAdminService.js";
 
 function getAppsScriptUrl() {
-  const raw = (process.env.GOOGLE_APPS_SCRIPT_URL || "").trim();
-  if (!raw || PLACEHOLDER_REGEX.test(raw)) {
-    return null;
-  }
-
-  try {
-    const parsed = new URL(raw);
-    if (
-      parsed.protocol === "https:" &&
-      (parsed.hostname === "script.google.com" ||
-        parsed.hostname === "script.googleusercontent.com")
-    ) {
-      return parsed.toString();
-    }
-  } catch {
-    return null;
-  }
-
-  return null;
+  return getActiveAppsScriptInfo().url;
 }
 
 export function isGoogleSheetsConfigured() {
@@ -48,22 +28,31 @@ export async function saveInquiryToGoogleSheets(record) {
     signal: AbortSignal.timeout(15000),
     body: JSON.stringify({
       action: "submit",
-      submissionId: record.submissionId,
-      dateTime: record.dateTime,
+      fullName: record.fullName,
       name: record.fullName,
       email: record.email,
-      phone: record.phone,
-      projectType: record.inquiryType,
+      phone: record.phone || "",
       inquiryType: record.inquiryType,
+      projectType: record.inquiryType,
       subject: record.subject,
       message: record.message,
-      status: record.status,
       aiValidation: record.aiValidation || { classification: "RELEVANT" },
     }),
   });
 
   if (!resp.ok) {
+    if (resp.status === 401 || resp.status === 403) {
+      throw new Error(
+        `Google Apps Script endpoint returned HTTP ${resp.status} (Unauthorized). Authorize the script in Apps Script and deploy with 'Execute as: Me' and 'Who has access: Anyone'.`
+      );
+    }
     throw new Error(`Google Apps Script endpoint returned HTTP ${resp.status}.`);
+  }
+
+  if (resp.url && resp.url.includes("accounts.google.com")) {
+    throw new Error(
+      "Google Apps Script redirected to Google Sign-In. Deploy the Web App with 'Execute as: Me' and 'Who has access: Anyone'."
+    );
   }
 
   const text = await resp.text();
@@ -71,6 +60,12 @@ export async function saveInquiryToGoogleSheets(record) {
   try {
     json = JSON.parse(text);
   } catch {
+    const trimmed = text.trim().toLowerCase();
+    if (trimmed.startsWith("<!doctype") || trimmed.startsWith("<html")) {
+      throw new Error(
+        "Google Apps Script returned an HTML page instead of JSON. Authorize the script and deploy as a Web App with 'Who has access: Anyone'."
+      );
+    }
     throw new Error(
       "Google Apps Script returned a non-JSON response. Confirm the Web App is deployed with 'Who has access: Anyone'."
     );
@@ -85,6 +80,10 @@ export async function saveInquiryToGoogleSheets(record) {
   return {
     configured: true,
     backend: "google_apps_script",
+    submissionId: json.submissionId || record.submissionId,
+    dateTime: json.dateTime || record.dateTime,
+    status: json.status || record.status || "New",
     rowNumber: json.rowNumber || null,
+    emailSent: Boolean(json.emailSent),
   };
 }

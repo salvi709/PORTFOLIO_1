@@ -37,9 +37,15 @@ export const profileConfig = {
 };
 
 export function buildMailtoHref({ subject = EMAIL_SUBJECT, body = "" } = {}) {
-  const params = new URLSearchParams();
-  if (subject) params.set("subject", subject);
-  if (body) params.set("body", body);
-  const query = params.toString();
-  return query ? `mailto:${EMAIL_ADDRESS}?${query}` : `mailto:${EMAIL_ADDRESS}`;
+  const queryParts = [];
+  if (subject) {
+    queryParts.push(`subject=${encodeURIComponent(String(subject).trim())}`);
+  }
+  if (body) {
+    const normalizedBody = String(body).replace(/\r?\n/g, "\r\n");
+    queryParts.push(`body=${encodeURIComponent(normalizedBody)}`);
+  }
+  return queryParts.length > 0
+    ? `mailto:${EMAIL_ADDRESS}?${queryParts.join("&")}`
+    : `mailto:${EMAIL_ADDRESS}`;
 }
