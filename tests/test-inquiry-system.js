@@ -375,15 +375,11 @@ async function runTests() {
       subject: "Design Inquiry",
       message: "Hi Sarthak, testing form-encoded contact submission end-to-end.",
     });
-    // Expect 200 if authorized Apps Script succeeds, 502 if Apps Script rejects/401s, or 503 if unset
     if (![200, 502, 503].includes(status)) {
       throw new Error(`Unexpected status ${status}: ${JSON.stringify(data)}`);
     }
-    if (status === 502 && (data.ok || !data.error)) {
-      throw new Error("Expected clean error message when Apps Script endpoint rejects with 401/error");
-    }
-    if (status === 503 && !data.notConfigured) {
-      throw new Error("Expected notConfigured flag when Apps Script URL is unset");
+    if ((status === 502 || status === 503) && (data.ok || !data.error || /GOOGLE_APPS_SCRIPT_URL|spreadsheet/i.test(data.error))) {
+      throw new Error("Expected clean generic error without exposing database/env details");
     }
   });
 

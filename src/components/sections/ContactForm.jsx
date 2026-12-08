@@ -659,7 +659,7 @@ export default function ContactForm() {
             <button
               type="submit"
               disabled={submitState.status === "submitting"}
-              aria-describedby="sheets-workflow"
+              aria-describedby="inquiry-workflow"
             >
               {submitState.status === "submitting" ? (
                 <>
@@ -671,8 +671,8 @@ export default function ContactForm() {
                 </>
               )}
             </button>
-            <p id="sheets-workflow">
-              Submitted directly to Sarthak&apos;s inquiry spreadsheet with server-side validation.
+            <p id="inquiry-workflow">
+              Your inquiry is validated and delivered directly to Sarthak.
               <br />
               Or reach out directly via Gmail or phone below.
             </p>

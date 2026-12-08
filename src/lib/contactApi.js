@@ -1,7 +1,7 @@
 /**
  * Client API handler for Portfolio Contact Form
- * Communicates strictly with server-side /api/inquiry endpoint.
- * All Google Sheets credentials remain strictly on the server.
+ * Communicates strictly with same-origin /api/inquiry endpoint.
+ * All backend and storage details remain strictly private on the server.
  */
 
 const ENDPOINT_URL = "/api/inquiry";
@@ -36,7 +36,6 @@ async function postToEndpoint(payload, timeoutMs = 18000) {
           "Something went wrong while submitting your inquiry. Please try again."
       );
       err.status = res.status;
-      err.notConfigured = Boolean(parsed?.notConfigured);
       err.duplicate = Boolean(parsed?.duplicate);
       throw err;
     }

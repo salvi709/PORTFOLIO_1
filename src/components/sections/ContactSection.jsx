@@ -4,7 +4,6 @@ import { profileConfig } from "../../config/profileConfig";
 import SectionHeader from "../common/SectionHeader";
 import useMagnetic from "../../hooks/useMagnetic";
 import ContactForm from "./ContactForm";
-import AppsScriptSetupPanel from "./AppsScriptSetupPanel";
 
 function LinkedInIcon() {
   return (
@@ -110,8 +109,6 @@ export default function ContactSection() {
           <span>Call {profileConfig.phone} ↗</span>
         </a>
       </div>
-
-      <AppsScriptSetupPanel />
     </section>
   );
 }

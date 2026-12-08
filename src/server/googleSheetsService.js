@@ -1,11 +1,37 @@
 /**
  * Server-side Google Sheets Persistence via Google Apps Script Web App
- * Uses saved owner setup URL or process.env.GOOGLE_APPS_SCRIPT_URL strictly on the server.
+ * Uses process.env.GOOGLE_APPS_SCRIPT_URL strictly on the server (never exposed to browser).
  */
-import { getActiveAppsScriptInfo } from "./sheetsAdminService.js";
+
+const PLACEHOLDER_REGEX =
+  /YOUR_DEPLOYMENT_ID|YOUR_COPIED_ID|YOUR_SCRIPT_ID|REPLACE_ME|<[^>]+>/i;
 
 function getAppsScriptUrl() {
-  return getActiveAppsScriptInfo().url;
+  const raw = (process.env.GOOGLE_APPS_SCRIPT_URL || "").trim();
+  if (!raw || PLACEHOLDER_REGEX.test(raw)) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "script.google.com" ||
+        parsed.hostname === "script.googleusercontent.com")
+    ) {
+      if (parsed.pathname.endsWith("/dev")) {
+        console.error(
+          "[Google Sheets] GOOGLE_APPS_SCRIPT_URL ends with /dev. Use the deployed /exec Web App URL instead."
+        );
+        return null;
+      }
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 export function isGoogleSheetsConfigured() {

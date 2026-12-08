@@ -1,8 +1,5 @@
 import crypto from "crypto";
-import {
-  isGoogleSheetsConfigured,
-  saveInquiryToGoogleSheets,
-} from "./googleSheetsService.js";
+import { saveInquiryToGoogleSheets } from "./googleSheetsService.js";
 
 const ALLOWED_INQUIRY_TYPES = new Set([
   "Freelance opportunity",
@@ -214,7 +211,6 @@ export async function processInquiryPayload(rawData, clientIp = "unknown") {
       body: {
         ok: true,
         status: "pong",
-        sheetsConfigured: isGoogleSheetsConfigured(),
       },
     };
   }
@@ -425,9 +421,8 @@ Message: "${message}"`;
         status: 503,
         body: {
           ok: false,
-          notConfigured: true,
           error:
-            "Google Sheets database is not connected yet. Please configure GOOGLE_APPS_SCRIPT_URL on the server, or email or call Sarthak directly below.",
+            "The inquiry form is temporarily unavailable. Please reach out via Gmail or phone below.",
         },
       };
     }
@@ -442,20 +437,17 @@ Message: "${message}"`;
         inquiryType: rawInquiryType,
         subject: rawSubject,
         submissionStatus: persistence.status || fallbackStatus,
-        rowNumber: persistence.rowNumber || null,
-        emailSent: Boolean(persistence.emailSent),
-        backend: persistence.backend,
       },
     };
   } catch (err) {
-    const msg = String(err?.message || "");
-    const authRequired = /401|403|Unauthorized|Sign-In|Who has access/i.test(msg);
-    console.warn("[Inquiry Submission Notice]:", msg || "External endpoint unavailable.");
+    console.warn(
+      "[Inquiry Submission Notice]:",
+      String(err?.message || "External endpoint unavailable.")
+    );
     return {
       status: 502,
       body: {
         ok: false,
-        authRequired,
         error: "Something went wrong while submitting your inquiry. Please try again.",
       },
     };
