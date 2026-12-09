@@ -2,6 +2,7 @@ import React from "react";
 import { CursorProvider } from "./context/CursorContext";
 import CustomCursor from "./components/common/CustomCursor";
 import InteractiveGrid from "./components/common/InteractiveGrid";
+import WatchScrollBackdrop from "./components/common/WatchScrollBackdrop";
 import NoiseOverlay from "./components/common/NoiseOverlay";
 import Navbar from "./components/navbar/Navbar";
 import ScrollStory from "./components/scroll-story/ScrollStory";
@@ -33,6 +34,7 @@ export default function App() {
         Skip introduction, view work
       </a>
       <InteractiveGrid />
+      <WatchScrollBackdrop />
       <NoiseOverlay />
       <CustomCursor />
       <Navbar />

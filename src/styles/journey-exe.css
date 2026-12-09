@@ -6,8 +6,25 @@
 .journey-interlude {
   position: relative;
   width: 100%;
-  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.09));
   background: transparent;
+}
+
+.journey-interlude::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 7%;
+  right: 7%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 25%,
+    rgba(217, 70, 239, 0.14) 50%,
+    rgba(255, 255, 255, 0.08) 75%,
+    transparent 100%
+  );
+  pointer-events: none;
 }
 
 .journey-container {

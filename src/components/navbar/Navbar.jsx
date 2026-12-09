@@ -19,16 +19,13 @@ import {
 } from "lucide-react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import useMediaQuery from "@/hooks/useMediaQuery";
-
-// ─── ScrollStory timeline constants (must match ScrollStory.jsx) ─────────────
-const HERO_OFFSET = 9.0;
-const GALLERY_START = 7.9;
-const GALLERY_COUNT = 7;
-const GALLERY_DURATION = GALLERY_COUNT * 1.15; // 8.05
-const STORY_DURATION = HERO_OFFSET + GALLERY_START + GALLERY_DURATION; // 24.95
-
-// Phase label → timeline position relative to HERO_OFFSET
-const PHASE_TIMES = { build: 1.25, create: 3.6, merge: 5.3 };
+import {
+  HERO_OFFSET,
+  GALLERY_START,
+  STORY_DURATION,
+  PHASE_TIMES,
+  PHASE_CUTOFFS,
+} from "../scroll-story/heroMotion";
 
 // IDs that live inside the "More" dropdown
 const MORE_GROUP_IDS = ["about", "skills", "github", "exploring", "questions", "contact"];
@@ -114,7 +111,7 @@ export default function Navbar() {
 
       // Monochrome→neon pink-purple transition (smooth DOM CSS var + quantized WebGL prop)
       const storyTrigger = ScrollTrigger.getById("portfolio-story");
-      const dist = storyTrigger ? Math.min((storyTrigger.end - storyTrigger.start) * 0.5, 1200) : Math.max(300, vh * 0.5);
+      const dist = storyTrigger ? Math.min((storyTrigger.end - storyTrigger.start) * 0.25, 1400) : Math.max(300, vh * 0.5);
       const rawMix = Math.min(1, Math.max(0, y / dist));
       const mixStr = rawMix.toFixed(3);
       if (pillRowRef.current) pillRowRef.current.style.setProperty("--accent-mix", mixStr);
@@ -159,13 +156,13 @@ export default function Navbar() {
         } else {
           const elapsed = ((y - storyTrigger.start) / (storyTrigger.end - storyTrigger.start)) * STORY_DURATION;
           const time = elapsed - HERO_OFFSET;
-          if (time >= GALLERY_START - 0.2) {
+          if (time >= PHASE_CUTOFFS.galleryStart) {
             current = "work";
-          } else if (time >= 5.0) {
+          } else if (time >= PHASE_CUTOFFS.mergeStart) {
             current = "merge";
-          } else if (time >= 2.85) {
+          } else if (time >= PHASE_CUTOFFS.createStart) {
             current = "create";
-          } else if (time >= 0.95) {
+          } else if (time >= PHASE_CUTOFFS.buildStart) {
             current = "build";
           } else {
             current = "hero";
@@ -291,6 +288,14 @@ export default function Navbar() {
         history.pushState(null, "", "#services");
         return;
       }
+    }
+
+    const dwellTrigger = ScrollTrigger.getById(`watch-dwell-${id}`);
+    if (dwellTrigger) {
+      const topOffset = Math.max(0, dwellTrigger.start - navOffset);
+      window.scrollTo({ top: topOffset, behavior: "smooth" });
+      history.pushState(null, "", `#${id}`);
+      return;
     }
 
     // Default DOM section lookup

@@ -4,11 +4,29 @@
    ============================================================ */
 
 .github-section {
-  padding-block: var(--section-padding, 10rem) var(--section-padding, 10rem);
+  position: relative;
+  padding-block: var(--section-padding, 9rem) var(--section-padding, 9rem);
   padding-inline: clamp(1.5rem, 6vw, 7rem);
-  background: var(--ink);
-  border-top: 1px solid var(--line);
+  background: transparent;
   overflow: hidden;
+}
+
+.github-section::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 7%;
+  right: 7%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 25%,
+    rgba(217, 70, 239, 0.14) 50%,
+    rgba(255, 255, 255, 0.08) 75%,
+    transparent 100%
+  );
+  pointer-events: none;
 }
 
 /* ---- header block ---- */

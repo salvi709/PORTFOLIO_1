@@ -1,5 +1,6 @@
 /* Additions share the existing palette, typography and section rhythm. */
-.questions-section { border-top:1px solid var(--line); }
+.questions-section { position:relative; }
+.questions-section::before { content:""; position:absolute; top:0; left:7%; right:7%; height:1px; background:linear-gradient(90deg, transparent 0%, rgba(255,255,255,.08) 25%, rgba(217,70,239,.14) 50%, rgba(255,255,255,.08) 75%, transparent 100%); pointer-events:none; }
 .questions-section .section-heading { margin-bottom:24px; }
 .questions-intro { color:var(--secondary); font-size:13px; margin-bottom:42px; }
 .question-item { border-top:1px solid var(--line); }

@@ -1,0 +1,172 @@
+/* Cinematic Scroll-Scrubbed Mechanical Watch Backdrop
+ * Positioned on the RIGHT SIDE (shifted subtly inward from right edge) behind <main> (z-index: 1 vs 2).
+ * Uses a true 1:1 circular stage + closest-side radial mask so edges dissolve smoothly in 360 degrees
+ * while keeping mechanical gears sharp and unobstructed in the center.
+ */
+
+.watch-backdrop-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  visibility: hidden;
+  --watch-peak-opacity: 0.28;
+  --watch-progress-opacity: 0;
+  --watch-scale: 0.94;
+  --watch-shift-y: 0px;
+}
+
+html[data-theme="light"] .watch-backdrop-layer {
+  --watch-peak-opacity: 0.22;
+}
+
+/* Circular right-side spotlight stage shifted subtly left from far right edge (~56% viewport width) */
+.watch-backdrop-frame {
+  position: absolute;
+  right: clamp(3vw, 5.5vw, 96px);
+  top: 50%;
+  width: min(56vw, 90svh, 860px);
+  aspect-ratio: 1 / 1;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: calc(var(--watch-progress-opacity) * var(--watch-peak-opacity));
+  transform: translate3d(0, calc(-50% + var(--watch-shift-y)), 0) scale(var(--watch-scale));
+  will-change: opacity, transform;
+  transform-origin: center center;
+}
+
+/* True 1:1 circular vignette mask using closest-side so alpha hits 0 well inside border */
+.watch-backdrop-mask {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-mask-image: radial-gradient(
+    closest-side circle at 50% 50%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 34%,
+    rgba(0, 0, 0, 0.84) 52%,
+    rgba(0, 0, 0, 0.46) 68%,
+    rgba(0, 0, 0, 0.14) 83%,
+    rgba(0, 0, 0, 0) 97%
+  );
+  mask-image: radial-gradient(
+    closest-side circle at 50% 50%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 34%,
+    rgba(0, 0, 0, 0.84) 52%,
+    rgba(0, 0, 0, 0.46) 68%,
+    rgba(0, 0, 0, 0.14) 83%,
+    rgba(0, 0, 0, 0) 97%
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+
+.watch-backdrop-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+  display: block;
+  pointer-events: none;
+  filter: contrast(1.22) brightness(0.84) saturate(0.92);
+}
+
+html[data-theme="light"] .watch-backdrop-media {
+  mix-blend-mode: multiply;
+  filter: contrast(1.16) brightness(1) saturate(0.88);
+}
+
+/* Soft circular outer scrim blends studio tone into dark canvas while preserving sharp center gears */
+.watch-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side circle at 50% 50%,
+    transparent 0%,
+    transparent 40%,
+    rgba(3, 3, 3, 0.44) 70%,
+    rgba(3, 3, 3, 0.94) 96%
+  );
+}
+
+html[data-theme="light"] .watch-backdrop-scrim {
+  background: radial-gradient(
+    closest-side circle at 50% 50%,
+    transparent 0%,
+    transparent 42%,
+    rgba(247, 246, 242, 0.42) 72%,
+    rgba(247, 246, 242, 0.9) 96%
+  );
+}
+
+/* Tablet */
+@media (max-width: 1024px) {
+  .watch-backdrop-layer {
+    --watch-peak-opacity: 0.22;
+  }
+
+  .watch-backdrop-frame {
+    right: clamp(1vw, 3vw, 32px);
+    width: min(68vw, 76svh, 580px);
+  }
+}
+
+/* Mobile */
+@media (max-width: 699px) {
+  .watch-backdrop-layer {
+    --watch-peak-opacity: 0.17;
+  }
+
+  .watch-backdrop-frame {
+    right: -6vw;
+    top: 52%;
+    width: min(84vw, 62svh, 400px);
+  }
+
+  .watch-backdrop-mask {
+    -webkit-mask-image: radial-gradient(
+      closest-side circle at 50% 50%,
+      rgba(0, 0, 0, 1) 0%,
+      rgba(0, 0, 0, 1) 30%,
+      rgba(0, 0, 0, 0.78) 50%,
+      rgba(0, 0, 0, 0.38) 69%,
+      rgba(0, 0, 0, 0) 96%
+    );
+    mask-image: radial-gradient(
+      closest-side circle at 50% 50%,
+      rgba(0, 0, 0, 1) 0%,
+      rgba(0, 0, 0, 1) 30%,
+      rgba(0, 0, 0, 0.78) 50%,
+      rgba(0, 0, 0, 0.38) 69%,
+      rgba(0, 0, 0, 0) 96%
+    );
+  }
+}
+
+/* Accessibility: calm static frame when reduced motion is preferred */
+@media (prefers-reduced-motion: reduce) {
+  .watch-backdrop-layer {
+    --watch-peak-opacity: 0.16;
+  }
+
+  .watch-backdrop-frame {
+    will-change: auto;
+    transition: opacity 0.35s ease;
+  }
+}

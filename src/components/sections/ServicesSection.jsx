@@ -195,8 +195,8 @@ export default function ServicesSection() {
           trigger: section,
           pin: stage,
           start: "top top",
-          end: () => `+=${Math.max(window.innerHeight * 2.2, 1600)}`,
-          scrub: 0.5,
+          end: () => `+=${Math.max(window.innerHeight * 3.0, 2300)}`,
+          scrub: 0.65,
           invalidateOnRefresh: true,
           onUpdate: (self) => {
             const currentCard = Math.min(3, Math.max(0, Math.round(self.progress * 3.0)));

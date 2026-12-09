@@ -64,13 +64,15 @@ export default function useTypographyScrollReveal() {
         const heading = exploring.querySelector("h2");
         const sub = exploring.querySelector(".explore-rabbit-sub");
         const note = exploring.querySelector(".curious-note");
-        const topics = exploring.querySelectorAll(".explore-topics > span");
+        const readout = exploring.querySelector(".explore-active-readout");
+        const topics = exploring.querySelectorAll(".explore-constellation > .rabbit-item");
 
         mark(eyebrow, "heading", 0);
         mark(heading, "heading", 15);
         mark(sub, "text", 75);
         mark(note, "text", 100);
-        topics.forEach((chip, idx) => mark(chip, "visual", 145 + Math.min(idx * 50, 250)));
+        mark(readout, "text", 120);
+        topics.forEach((chip, idx) => mark(chip, "visual", 145 + Math.min(idx * 55, 275)));
       }
 
       // 4. Questions Section (Intro + question items staggered)
