@@ -27,7 +27,6 @@ export default function ContactForm() {
     email: "",
     phone: "",
     inquiryType: "",
-    subject: "",
     message: "",
     website: "", // Honeypot field
   });
@@ -167,7 +166,6 @@ export default function ContactForm() {
     const email = formData.email.trim();
     const phone = formData.phone.trim();
     const inquiryType = formData.inquiryType || "General inquiry";
-    const subject = formData.subject.trim();
     const message = formData.message.trim();
 
     if (!name || name.length < 2) {
@@ -200,15 +198,6 @@ export default function ContactForm() {
         });
         return;
       }
-    }
-
-    if (!subject || subject.length < 2) {
-      setSubmitState({
-        status: "error",
-        message: "Please enter a brief subject for your inquiry.",
-        resultData: null,
-      });
-      return;
     }
 
     if (!message || message.length < 10) {
@@ -279,7 +268,6 @@ export default function ContactForm() {
         email,
         phone,
         inquiryType,
-        subject,
         message,
         honeypot: formData.website,
         aiValidation: currentAiValidation,
@@ -297,7 +285,6 @@ export default function ContactForm() {
           email: "",
           phone: "",
           inquiryType: "",
-          subject: "",
           message: "",
           website: "",
         });
@@ -323,7 +310,6 @@ export default function ContactForm() {
         );
       }
     } catch (err) {
-      console.warn("Inquiry submission issue:", err?.message || err);
       setSubmitState({
         status: "error",
         message:
@@ -338,10 +324,7 @@ export default function ContactForm() {
 
   const getPrefilledMailtoHref = () => {
     const cleanInquiryType = formData.inquiryType || "General inquiry";
-    const cleanSubject = formData.subject.trim();
-    const subjectLine = cleanSubject
-      ? `New Portfolio Inquiry - ${cleanInquiryType} (${cleanSubject})`
-      : `New Portfolio Inquiry - ${cleanInquiryType}`;
+    const subjectLine = `New Portfolio Inquiry - ${cleanInquiryType}`;
     const body = [
       "NEW PORTFOLIO INQUIRY",
       "",
@@ -371,7 +354,6 @@ export default function ContactForm() {
       email: "",
       phone: "",
       inquiryType: "",
-      subject: "",
       message: "",
       website: "",
     });
@@ -524,22 +506,7 @@ export default function ContactForm() {
             </label>
           </div>
 
-          {/* Row 3: Subject */}
-          <label htmlFor="contact-subject">
-            Subject *
-            <input
-              id="contact-subject"
-              name="subject"
-              value={formData.subject}
-              onChange={handleChange}
-              required
-              maxLength={140}
-              placeholder="e.g. Portfolio website build, UI/UX internship, or video edit"
-              disabled={submitState.status === "submitting"}
-            />
-          </label>
-
-          {/* Row 4: Message */}
+          {/* Row 3: Message */}
           <label htmlFor="contact-message">
             Message *
             <textarea

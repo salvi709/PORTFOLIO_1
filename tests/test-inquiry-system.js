@@ -340,23 +340,21 @@ async function runTests() {
   });
 
   await test("Live /api/inquiry rejects empty/invalid submissions cleanly", async () => {
-    const missingSubject = await postJson({
+    const shortMessage = await postJson({
       action: "submit",
       name: "Test User",
       email: "user@example.com",
       inquiryType: "UI/UX design",
-      subject: "",
-      message: "Valid length message here for testing.",
+      message: "Too short",
     });
-    if (missingSubject.status !== 400 || missingSubject.data.ok) {
-      throw new Error("Expected 400 for missing subject");
+    if (shortMessage.status !== 400 || shortMessage.data.ok) {
+      throw new Error("Expected 400 for missing/short message");
     }
 
     const honeypot = await postJson({
       action: "submit",
       name: "Bot",
       email: "bot@example.com",
-      subject: "Hello",
       message: "Valid length message here.",
       website: "https://spam.example",
     });
@@ -372,7 +370,6 @@ async function runTests() {
       email: "sarthak.test@example.com",
       phone: "+91 9552407124",
       inquiryType: "UI/UX design",
-      subject: "Design Inquiry",
       message: "Hi Sarthak, testing form-encoded contact submission end-to-end.",
     });
     if (![200, 502, 503].includes(status)) {
@@ -394,7 +391,6 @@ async function runTests() {
       email: "priya.sharma@example.com",
       phone: "+91 9876543210",
       inquiryType: "Website development",
-      subject: "Interactive Brand Site",
       message: "Hello&#x20;Sarthak,\\nWe want to build a portfolio &amp; product showcase.",
     };
 
@@ -415,10 +411,199 @@ async function runTests() {
       throw new Error(`End-to-end round-trip failed: ${JSON.stringify(gsResp)}`);
     }
 
-    // Verify invalid action rejected by inquiryHandler
     const invalidAction = await processInquiryPayload({ action: "unknown" });
     if (invalidAction.status !== 400 || invalidAction.body.ok) {
       throw new Error("Expected 400 for invalid action");
+    }
+  });
+
+  await test("Visitors cannot retrieve spreadsheet contents (GET /api/inquiry returns 405)", async () => {
+    const getRes = await fetch(BASE_URL, { method: "GET" });
+    const body = await getRes.json().catch(() => ({}));
+    if (getRes.status !== 405 || body.ok) {
+      throw new Error(`Expected 405 on GET /api/inquiry, got ${getRes.status}`);
+    }
+  });
+
+  await test("Service Account JWT + Google Sheets API v4 appends 9 exact columns to Portfolio Database -> Sheet1 without overwriting existing rows", async () => {
+    const http = await import("http");
+    const {
+      extractSpreadsheetId,
+      createServiceAccountJwt,
+      appendRowViaSheetsApi,
+      saveInquiryToGoogleSheets,
+      EXPECTED_SHEET_HEADERS,
+      resetTokenCacheForTesting,
+    } = await import("../src/server/googleSheetsService.js");
+
+    resetTokenCacheForTesting();
+
+    // 1. Test Spreadsheet URL-to-ID extraction
+    const extracted = extractSpreadsheetId(
+      "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz987654321/edit#gid=0"
+    );
+    if (extracted !== "1AbCdEfGhIjKlMnOpQrStUvWxYz987654321") {
+      throw new Error(`Spreadsheet ID extraction failed: ${extracted}`);
+    }
+
+    // 2. Generate ephemeral test RSA keypair & verify RS256 JWT signing
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    });
+
+    const jwt = createServiceAccountJwt({
+      clientEmail: "portfolio-sheets@gen-lang-client-0791189272.iam.gserviceaccount.com",
+      privateKey,
+    });
+    const [hdr, pay, sig] = jwt.split(".");
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(`${hdr}.${pay}`);
+    verifier.end();
+    if (!verifier.verify(publicKey, Buffer.from(sig, "base64url"))) {
+      throw new Error("Generated Service Account RS256 JWT failed signature verification");
+    }
+
+    // 3. Spin up local mock of Google OAuth2 + Sheets API v4 with 1 existing inquiry row
+    const existingRow = [
+      "INQ-20261201-AAAAAA",
+      "2026-12-01",
+      "10:00:00 IST",
+      "Existing Client",
+      "existing@example.com",
+      "Not provided",
+      "Collaboration",
+      "Existing inquiry stays untouched",
+      "New",
+    ];
+    const sheetRows = []; // Start empty on first test to verify auto-header creation, then test existing row preservation
+
+    const mockServer = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        if (req.url === "/token" && req.method === "POST") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ access_token: "ya29.test-access-token", expires_in: 3600 }));
+          return;
+        }
+        if (req.headers.authorization !== "Bearer ya29.test-access-token") {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: 401, message: "Unauthorized" } }));
+          return;
+        }
+        if (req.method === "GET" && req.url.includes("/values/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ values: sheetRows.length ? [sheetRows[0]] : [] }));
+          return;
+        }
+        if (req.method === "PUT" && req.url.includes("valueInputOption=RAW")) {
+          const parsed = JSON.parse(body);
+          sheetRows.push(parsed.values[0]);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ updatedRows: 1 }));
+          return;
+        }
+        if (
+          req.method === "POST" &&
+          req.url.includes(":append") &&
+          req.url.includes("valueInputOption=RAW") &&
+          req.url.includes("insertDataOption=INSERT_ROWS")
+        ) {
+          const parsed = JSON.parse(body);
+          sheetRows.push(parsed.values[0]);
+          const rowNum = sheetRows.length;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              updates: {
+                updatedRange: `'Sheet1'!A${rowNum}:I${rowNum}`,
+                updatedRows: 1,
+              },
+            })
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+
+    await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+    const port = mockServer.address().port;
+
+    try {
+      const escapedEnvKey = `"${privateKey.replace(/\n/g, "\\n")}"`;
+      const env = {
+        GOOGLE_SHEETS_SPREADSHEET_ID: "1AbCdEfGhIjKlMnOpQrStUvWxYz987654321",
+        GOOGLE_SHEETS_TAB_NAME: "Sheet1",
+        GOOGLE_SERVICE_ACCOUNT_EMAIL:
+          "portfolio-sheets@gen-lang-client-0791189272.iam.gserviceaccount.com",
+        GOOGLE_PRIVATE_KEY: escapedEnvKey,
+      };
+
+      // Save first dummy inquiry -> initializes headers + appends row 2
+      const first = await saveInquiryToGoogleSheets(
+        {
+          submissionId: "INQ-20261208-TEST01",
+          date: "2026-12-08",
+          time: "11:15:00 IST",
+          fullName: "Rohan Verma",
+          email: "rohan@studio.in",
+          phone: "+91 9876543210",
+          inquiryType: "UI/UX design",
+          message: "Need interactive UI & =raw-safe characters: <hello> & 'world'",
+          status: "New",
+        },
+        {
+          env,
+          sheetsApiBase: `http://127.0.0.1:${port}/v4/spreadsheets`,
+          tokenUrl: `http://127.0.0.1:${port}/token`,
+        }
+      );
+
+      if (!first.configured || first.backend !== "google_sheets_api" || first.rowNumber !== 2) {
+        throw new Error(`Unexpected first append result: ${JSON.stringify(first)}`);
+      }
+
+      if (JSON.stringify(sheetRows[0]) !== JSON.stringify(EXPECTED_SHEET_HEADERS)) {
+        throw new Error(`Header row mismatch: ${JSON.stringify(sheetRows[0])}`);
+      }
+
+      // Inject an existing row and append second dummy inquiry (blank phone) -> verify existing row untouched
+      sheetRows.push(existingRow);
+      const second = await saveInquiryToGoogleSheets(
+        {
+          submissionId: "INQ-20261208-TEST02",
+          date: "2026-12-08",
+          time: "11:16:00 IST",
+          fullName: "Ananya Rao",
+          email: "ananya@example.com",
+          phone: "",
+          inquiryType: "Website development",
+          message: "Special chars check: +100% / C++ / React & GSAP.",
+          status: "New",
+        },
+        {
+          env,
+          sheetsApiBase: `http://127.0.0.1:${port}/v4/spreadsheets`,
+          tokenUrl: `http://127.0.0.1:${port}/token`,
+        }
+      );
+
+      if (second.rowNumber !== 4 || sheetRows.length !== 4) {
+        throw new Error(`Expected 4 rows total, got ${sheetRows.length}`);
+      }
+      if (sheetRows[2][0] !== "INQ-20261201-AAAAAA") {
+        throw new Error("Existing row was modified or overwritten!");
+      }
+      if (sheetRows[3][5] !== "Not provided" || !sheetRows[3][7].includes("C++")) {
+        throw new Error(`Unexpected row values: ${JSON.stringify(sheetRows[3])}`);
+      }
+    } finally {
+      mockServer.close();
+      resetTokenCacheForTesting();
     }
   });
 

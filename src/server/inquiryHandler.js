@@ -171,7 +171,7 @@ function heuristicValidate(message, projectType) {
   };
 }
 
-function formatIstTimestamp(date = new Date()) {
+function formatIstDateTime(dateObj = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
@@ -181,10 +181,12 @@ function formatIstTimestamp(date = new Date()) {
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
-  }).formatToParts(date);
+  }).formatToParts(dateObj);
 
   const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second} IST`;
+  const date = `${map.year}-${map.month}-${map.day}`;
+  const time = `${map.hour}:${map.minute}:${map.second} IST`;
+  return { date, time, combined: `${date} ${time}` };
 }
 
 function buildSubmissionId() {
@@ -309,7 +311,6 @@ Message: "${message}"`;
   const rawEmail = decodeAndCleanInput(data.email).toLowerCase();
   const rawPhone = decodeAndCleanInput(data.phone);
   const rawInquiryType = normalizeInquiryType(data.inquiryType || data.projectType);
-  const rawSubject = decodeAndCleanInput(data.subject);
   const rawMessage = decodeAndCleanInput(data.message);
 
   if (rawName.length < 2 || rawName.length > 100) {
@@ -330,13 +331,6 @@ Message: "${message}"`;
     return {
       status: 400,
       body: { ok: false, error: "Phone number format looks invalid. Include 7–15 digits or leave it blank." },
-    };
-  }
-
-  if (rawSubject.length < 2 || rawSubject.length > 140) {
-    return {
-      status: 400,
-      body: { ok: false, error: "Please enter a subject (2 to 140 characters)." },
     };
   }
 
@@ -384,7 +378,7 @@ Message: "${message}"`;
   // Duplicate payload check (blocks double-clicks / duplicate retries within 3 minutes)
   const fingerprint = crypto
     .createHash("sha256")
-    .update(`${rawEmail}|${rawSubject.toLowerCase()}|${rawMessage.toLowerCase()}`)
+    .update(`${rawEmail}|${rawInquiryType.toLowerCase()}|${rawMessage.toLowerCase()}`)
     .digest("hex");
 
   if (checkAndRecordDuplicate(fingerprint)) {
@@ -399,18 +393,19 @@ Message: "${message}"`;
   }
 
   const fallbackSubmissionId = buildSubmissionId();
-  const fallbackDateTime = formatIstTimestamp();
+  const istNow = formatIstDateTime();
   const fallbackStatus = "New";
 
   try {
     const persistence = await saveInquiryToGoogleSheets({
       submissionId: fallbackSubmissionId,
-      dateTime: fallbackDateTime,
+      date: istNow.date,
+      time: istNow.time,
+      dateTime: istNow.combined,
       fullName: rawName,
       email: rawEmail,
-      phone: rawPhone, // Empty string when omitted; Apps Script validates & writes "Not provided"
+      phone: rawPhone,
       inquiryType: rawInquiryType,
-      subject: rawSubject,
       message: rawMessage,
       status: fallbackStatus,
       aiValidation: { classification: spamCheck.classification || "RELEVANT" },
@@ -427,23 +422,24 @@ Message: "${message}"`;
       };
     }
 
+    const resDate = persistence.date || istNow.date;
+    const resTime = persistence.time || istNow.time;
+
     return {
       status: 200,
       body: {
         ok: true,
-        message: "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
+        message:
+          "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
         submissionId: persistence.submissionId || fallbackSubmissionId,
-        timestamp: persistence.dateTime || fallbackDateTime,
+        date: resDate,
+        time: resTime,
+        timestamp: `${resDate} ${resTime}`,
         inquiryType: rawInquiryType,
-        subject: rawSubject,
         submissionStatus: persistence.status || fallbackStatus,
       },
     };
-  } catch (err) {
-    console.warn(
-      "[Inquiry Submission Notice]:",
-      String(err?.message || "External endpoint unavailable.")
-    );
+  } catch {
     return {
       status: 502,
       body: {
