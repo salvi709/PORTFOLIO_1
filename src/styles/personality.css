@@ -257,8 +257,16 @@
   opacity: 1;
   transform: translateY(-1px);
 }
+.social-link-whatsapp:hover svg {
+  transform: translateY(-1px) scale(1.08);
+}
+.social-link-item:focus-visible {
+  outline: 2px solid var(--accent, #FF3CAC);
+  outline-offset: 4px;
+}
 @media(prefers-reduced-motion:reduce) {
   .question-answer,.question-sign::after,.curious-note span { transition:none; }
+  .social-link-item,.social-link-item svg { transition:none; transform:none; }
 }
 
 /* Editorial Microcopy & Controlled Chaos Styling */

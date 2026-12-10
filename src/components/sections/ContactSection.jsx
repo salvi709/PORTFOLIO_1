@@ -3,6 +3,7 @@ import { Mail, Phone } from "lucide-react";
 import { profileConfig } from "../../config/profileConfig";
 import SectionHeader from "../common/SectionHeader";
 import useMagnetic from "../../hooks/useMagnetic";
+import WhatsAppIcon from "../common/WhatsAppIcon";
 import ContactForm from "./ContactForm";
 
 function LinkedInIcon() {
@@ -107,6 +108,16 @@ export default function ContactSection() {
         <a href={profileConfig.phoneHref} className="social-link-item">
           <Phone size={15} strokeWidth={1.9} aria-hidden="true" />
           <span>Call {profileConfig.phone} ↗</span>
+        </a>
+        <a
+          href={profileConfig.whatsappHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="social-link-item social-link-whatsapp"
+          aria-label="Let's talk on WhatsApp"
+        >
+          <WhatsAppIcon size={15} />
+          <span>Let&apos;s talk on WhatsApp ↗</span>
         </a>
       </div>
     </section>

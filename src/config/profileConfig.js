@@ -6,10 +6,29 @@
 const EMAIL_SUBJECT = "Portfolio Inquiry — Sarthak Salvi";
 const PHONE_DISPLAY = "+91 9552407124";
 const PHONE_URI = "tel:+919552407124";
+const WHATSAPP_NUMBER = PHONE_URI.replace(/\D/g, ""); // 919552407124 (country code without + or spaces)
+const WHATSAPP_MESSAGE = [
+  "Hello Sarthak! I came across your portfolio and would like to discuss a project.",
+  "",
+  "Here are a few details about my requirement:",
+  "",
+  "Name:",
+  "Company / Brand (Optional):",
+  "What service am I looking for?",
+  "Project description:",
+  "Estimated budget:",
+  "Expected timeline:",
+  "",
+  "Looking forward to discussing this with you!",
+].join("\n");
 const EMAIL_ADDRESS = "draque.67907@gmail.com";
 const LINKEDIN_URL = "https://www.linkedin.com/in/sarthak-salvi-uiux";
 const GITHUB_USERNAME = "salvi709";
 const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_USERNAME}`;
+
+export function buildWhatsappHref(message = WHATSAPP_MESSAGE) {
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
 
 export const profileConfig = {
   name: "Sarthak Salvi",
@@ -25,6 +44,11 @@ export const profileConfig = {
   email: EMAIL_ADDRESS,
   emailSubject: EMAIL_SUBJECT,
   emailHref: `mailto:${EMAIL_ADDRESS}?subject=${encodeURIComponent(EMAIL_SUBJECT)}`,
+
+  // Integration 03 — WhatsApp
+  whatsappNumber: WHATSAPP_NUMBER,
+  whatsappMessage: WHATSAPP_MESSAGE,
+  whatsappHref: buildWhatsappHref(),
 
   // Integration 04 — LinkedIn
   linkedinUrl: LINKEDIN_URL,

@@ -6,6 +6,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Mail, Phone } from "lucide-react";
 import { profileConfig } from "../../config/profileConfig";
 import useMagnetic from "../../hooks/useMagnetic";
+import WhatsAppIcon from "../common/WhatsAppIcon";
 
 
 gsap.registerPlugin(ScrollTrigger);
@@ -92,6 +93,15 @@ export function CinematicFooter() {
               <MagneticLink href={profileConfig.phoneHref}>
                 <Phone size={13} strokeWidth={1.9} aria-hidden="true" />
                 {profileConfig.phone}
+              </MagneticLink>
+              <MagneticLink
+                href={profileConfig.whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Let's talk on WhatsApp"
+              >
+                <WhatsAppIcon size={13} />
+                WhatsApp ↗
               </MagneticLink>
               <MagneticLink href={profileConfig.githubUrl} target="_blank" rel="noopener noreferrer">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
