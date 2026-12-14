@@ -451,6 +451,8 @@ export async function appendRowViaSheetsApi(
 
 async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
   const startTime = Date.now();
+  const originalUrl = new URL(appsScriptUrl);
+  
   const resp = await fetchImpl(appsScriptUrl, {
     method: "POST",
     redirect: "follow",
@@ -460,7 +462,42 @@ async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
   });
   
   const duration = Date.now() - startTime;
-  console.log(`[sheets] Apps Script HTTP ${resp.status} duration=${duration}ms redirected=${resp.url !== appsScriptUrl}`);
+  const finalUrl = new URL(resp.url);
+  
+  const locationHeader = resp.headers.get("location");
+  let locationInfo = null;
+  if (locationHeader) {
+    try {
+      const locationUrl = new URL(locationHeader, appsScriptUrl);
+      locationInfo = {
+        origin: locationUrl.origin,
+        pathname: locationUrl.pathname,
+      };
+    } catch {
+      locationInfo = null;
+    }
+  }
+  
+  const diagnostics = {
+    status: resp.status,
+    redirected: resp.redirected,
+    duration: `${duration}ms`,
+    originalEndpoint: {
+      origin: originalUrl.origin,
+      pathname: originalUrl.pathname,
+    },
+    finalEndpoint: {
+      origin: finalUrl.origin,
+      pathname: finalUrl.pathname,
+    },
+    headers: {
+      allow: resp.headers.get("allow"),
+      contentType: resp.headers.get("content-type"),
+    },
+    ...(locationInfo && { redirectLocation: locationInfo }),
+  };
+  
+  console.log(`[sheets] Apps Script response:`, JSON.stringify(diagnostics));
 
   if (resp.url && resp.url.includes("accounts.google.com")) {
     throw new Error("Apps Script redirected to Google Sign-In. Set Web App access to 'Anyone'.");
