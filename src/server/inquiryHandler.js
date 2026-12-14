@@ -2,6 +2,10 @@ import crypto from "crypto";
 import { matchInquiryType } from "../config/inquiryTypes.js";
 import { isResendConfigured, sendInquiryEmailViaResend } from "./emailService.js";
 import {
+  improveInquiryWithGemini,
+  validateInquiryWithGemini,
+} from "./geminiService.js";
+import {
   getGoogleSheetsConfigDiagnostics,
   saveInquiryToGoogleSheets,
 } from "./googleSheetsService.js";
@@ -213,87 +217,99 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
-  const apiKey = (env.GEMINI_API_KEY || "").trim();
-
   if (action === "validate") {
     const message = decodeAndCleanInput(data.message);
-    const projectType = decodeAndCleanInput(data.projectType || data.inquiryType || "General inquiry");
+    const projectType = decodeAndCleanInput(
+      data.projectType || data.inquiryType || "General inquiry"
+    );
 
-    if (apiKey && message.length >= 5) {
-      try {
-        const prompt = `You are an inquiry classifier for Sarthak Salvi's portfolio.
-Sarthak's services: website development, frontend engineering, UI/UX design, web applications, AI/data science projects, video editing, motion graphics, and creative collaborations.
-Classify this inquiry:
-Category: "${projectType}"
-Message: "${message}"
-Respond ONLY with valid JSON:
-{
-  "classification": "RELEVANT" | "NEEDS_CLARIFICATION" | "SPAM_OR_IRRELEVANT",
-  "reason": "Short reason",
-  "feedback": "Friendly message for client",
-  "suggestion": "Clearer 1-2 sentence rewrite if NEEDS_CLARIFICATION, else null"
-}`;
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-          }
-        );
-        if (resp.ok) {
-          const json = await resp.json();
-          const text = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          const clean = text.replace(/```json/gi, "").replace(/```/g, "").trim();
-          const parsed = JSON.parse(clean);
-          return { status: 200, body: { ok: true, ...parsed } };
-        }
-      } catch {
-        // Fall through cleanly to local heuristic classifier
-      }
+    if (message.length < 5) {
+      return {
+        status: 200,
+        body: {
+          ...heuristicValidate(message, projectType),
+          aiAvailable: false,
+          aiStatus: "skipped",
+        },
+      };
     }
 
-    return { status: 200, body: heuristicValidate(message, projectType) };
+    const aiResult = await validateInquiryWithGemini(
+      { message, projectType },
+      { env, generateContent: options.geminiGenerateContent }
+    );
+
+    if (aiResult.ok) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          aiAvailable: true,
+          aiStatus: "ok",
+          classification: aiResult.classification,
+          reason: aiResult.reason,
+          feedback: aiResult.feedback,
+          suggestion: aiResult.suggestion,
+        },
+      };
+    }
+
+    // Keep spam guard active and never block legitimate visitors if the AI helper is temporarily unavailable,
+    // while transparently reporting that AI review did not run.
+    const fallback = heuristicValidate(message, projectType);
+    return {
+      status: 200,
+      body: {
+        ...fallback,
+        aiAvailable: false,
+        aiStatus: aiResult.aiStatus,
+        aiError: aiResult.error,
+        feedback:
+          fallback.classification === "SPAM_OR_IRRELEVANT"
+            ? fallback.feedback
+            : aiResult.error ||
+              "Automated review is unavailable right now. You can still submit your inquiry directly.",
+      },
+    };
   }
 
   if (action === "improve") {
     const message = decodeAndCleanInput(data.message);
-    const projectType = decodeAndCleanInput(data.projectType || data.inquiryType || "General inquiry");
+    const projectType = decodeAndCleanInput(
+      data.projectType || data.inquiryType || "General inquiry"
+    );
 
     if (!message) {
-      return { status: 400, body: { ok: false, error: "Please write a brief message first." } };
+      return {
+        status: 400,
+        body: { ok: false, error: "Please write a brief message first." },
+      };
     }
 
-    if (apiKey) {
-      try {
-        const prompt = `Rewrite this project inquiry for Sarthak Salvi to be clearer and well-structured in 2-3 sentences max. Preserve the sender's exact requirements and do not invent details.
-Category: "${projectType}"
-Message: "${message}"`;
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-          }
-        );
-        if (resp.ok) {
-          const json = await resp.json();
-          const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (text) {
-            return { status: 200, body: { ok: true, improvedText: decodeAndCleanInput(text) } };
-          }
-        }
-      } catch {
-        // Fallback below
-      }
+    const aiResult = await improveInquiryWithGemini(
+      { message, projectType },
+      { env, generateContent: options.geminiGenerateContent }
+    );
+
+    if (!aiResult.ok) {
+      return {
+        status: aiResult.httpStatus || 502,
+        body: {
+          ok: false,
+          aiAvailable: false,
+          aiStatus: aiResult.aiStatus,
+          error: aiResult.error,
+        },
+      };
     }
 
     return {
       status: 200,
       body: {
         ok: true,
-        improvedText: `I am reaching out regarding a ${projectType} inquiry. Specifically: ${message}. Please let me know your availability and next steps.`,
+        aiAvailable: true,
+        aiStatus: "ok",
+        improvedText: decodeAndCleanInput(aiResult.improvedText),
       },
     };
   }

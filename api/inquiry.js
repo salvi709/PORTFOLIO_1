@@ -68,6 +68,18 @@ export default async function handler(req, res) {
     }
   }
 
-  const result = await processInquiryPayload(payload || {}, getClientIp(req));
-  return res.status(result.status).json(result.body);
+  try {
+    const result = await processInquiryPayload(payload || {}, getClientIp(req));
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error("[api] Unhandled error:", err?.message || "Unknown error");
+    const isAiAction = payload?.action === "improve" || payload?.action === "validate";
+    return res.status(500).json({
+      ok: false,
+      ...(isAiAction ? { aiAvailable: false, aiStatus: "error" } : {}),
+      error: isAiAction
+        ? "The AI refinement helper encountered an unexpected server error. Please try again or continue editing manually."
+        : "Something went wrong while processing your request. Please try again.",
+    });
+  }
 }

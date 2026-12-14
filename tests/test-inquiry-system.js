@@ -852,6 +852,162 @@ async function runTests() {
     }
   });
 
+  // --- Part 5: Server-Side Gemini AI Helper (validate & improve) ---
+  await test("AI helper handles missing GEMINI_API_KEY honestly without faking AI responses", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+
+    const val = await processInquiryPayload(
+      { action: "validate", inquiryType: "UI/UX design", message: "Looking for a clean portfolio redesign." },
+      "127.0.0.40",
+      { env: {} }
+    );
+    if (val.status !== 200 || val.body.aiAvailable !== false || val.body.aiStatus !== "unconfigured") {
+      throw new Error(`Expected honest unconfigured validate result, got ${JSON.stringify(val)}`);
+    }
+
+    const imp = await processInquiryPayload(
+      { action: "improve", inquiryType: "UI/UX design", message: "need website redesign" },
+      "127.0.0.40",
+      { env: {} }
+    );
+    if (imp.status !== 503 || imp.body.ok !== false || imp.body.aiStatus !== "unconfigured" || imp.body.improvedText) {
+      throw new Error(`Expected 503 unconfigured improve result (no fake rewrite), got ${JSON.stringify(imp)}`);
+    }
+
+    let apiCalledForPlaceholder = false;
+    const placeholder = await processInquiryPayload(
+      { action: "improve", inquiryType: "UI/UX design", message: "need website redesign" },
+      "127.0.0.40",
+      {
+        env: { GEMINI_API_KEY: "MY_GEMINI_API_KEY" },
+        geminiGenerateContent: async () => {
+          apiCalledForPlaceholder = true;
+          return { text: "should never run" };
+        },
+      }
+    );
+    if (placeholder.status !== 503 || placeholder.body.aiStatus !== "unconfigured" || apiCalledForPlaceholder) {
+      throw new Error(`Expected placeholder key to short-circuit cleanly, got ${JSON.stringify(placeholder)}`);
+    }
+  });
+
+  await test("AI helper uses gemini-3.5-flash-lite, falls back to gemini-4-hydrogen on transient 503, and parses strict JSON schema", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+    const calledModels = [];
+
+    const val = await processInquiryPayload(
+      { action: "validate", inquiryType: "Website development", message: "Need a React site launched in 3 weeks." },
+      "127.0.0.41",
+      {
+        env: { GEMINI_API_KEY: "test_secret_not_logged" },
+        geminiGenerateContent: async (req) => {
+          calledModels.push(req.model);
+          if (req.model === "gemini-3.5-flash-lite") {
+            const err = new Error('{"error":{"code":503,"status":"UNAVAILABLE","message":"high demand"}}');
+            err.status = 503;
+            throw err;
+          }
+          return {
+            text: JSON.stringify({
+              classification: "RELEVANT",
+              reason: "Clear web development scope.",
+              feedback: "Looks clear and ready to submit.",
+              suggestion: null,
+            }),
+          };
+        },
+      }
+    );
+    if (
+      val.status !== 200 ||
+      val.body.aiAvailable !== true ||
+      val.body.classification !== "RELEVANT" ||
+      calledModels[0] !== "gemini-3.5-flash-lite" ||
+      calledModels[1] !== "gemini-4-hydrogen"
+    ) {
+      throw new Error(`Expected 503 fallback to gemini-4-hydrogen, got models=${JSON.stringify(calledModels)} res=${JSON.stringify(val)}`);
+    }
+
+    const imp = await processInquiryPayload(
+      { action: "improve", inquiryType: "Website development", message: "need react site fast" },
+      "127.0.0.41",
+      {
+        env: { GEMINI_API_KEY: "test_secret_not_logged" },
+        geminiGenerateContent: async () => ({
+          text: "I am looking for a React website with a quick turnaround. Please share your availability.",
+        }),
+      }
+    );
+    if (imp.status !== 200 || !imp.body.ok || imp.body.aiStatus !== "ok" || !imp.body.improvedText.includes("React website")) {
+      throw new Error(`Expected successful AI rewrite, got ${JSON.stringify(imp)}`);
+    }
+  });
+
+  await test("AI helper returns accurate HTTP statuses for 429, 404, 403, timeout, and malformed JSON without leaking keys", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+    const secret = "AIzaTEST_SECRET_VALUE_999";
+
+    const cases = [
+      {
+        name: "429 rate limit",
+        err: Object.assign(new Error("RESOURCE_EXHAUSTED quota exceeded"), { status: 429 }),
+        expectedStatus: 429,
+        expectedAiStatus: "rate_limited",
+      },
+      {
+        name: "404 model unavailable",
+        err: Object.assign(new Error("NOT_FOUND model not available"), { status: 404 }),
+        expectedStatus: 502,
+        expectedAiStatus: "error",
+      },
+      {
+        name: "403 invalid key",
+        err: Object.assign(new Error(`PERMISSION_DENIED for key ${secret}`), { status: 403 }),
+        expectedStatus: 502,
+        expectedAiStatus: "error",
+      },
+      {
+        name: "timeout",
+        err: Object.assign(new Error("Request timed out"), { name: "AbortError" }),
+        expectedStatus: 504,
+        expectedAiStatus: "timeout",
+      },
+    ];
+
+    for (const c of cases) {
+      const res = await processInquiryPayload(
+        { action: "improve", inquiryType: "UI/UX design", message: "need redesign" },
+        "127.0.0.42",
+        {
+          env: { GEMINI_API_KEY: secret, GEMINI_MODEL: "gemini-4-hydrogen" },
+          geminiGenerateContent: async () => {
+            throw c.err;
+          },
+        }
+      );
+      if (
+        res.status !== c.expectedStatus ||
+        res.body.ok !== false ||
+        res.body.aiStatus !== c.expectedAiStatus ||
+        JSON.stringify(res.body).includes(secret)
+      ) {
+        throw new Error(`Case ${c.name} failed: ${JSON.stringify(res)}`);
+      }
+    }
+
+    const badJson = await processInquiryPayload(
+      { action: "validate", inquiryType: "UI/UX design", message: "Testing malformed JSON output handling." },
+      "127.0.0.42",
+      {
+        env: { GEMINI_API_KEY: secret, GEMINI_MODEL: "gemini-4-hydrogen" },
+        geminiGenerateContent: async () => ({ text: "not valid json {{" }),
+      }
+    );
+    if (badJson.status !== 200 || badJson.body.aiAvailable !== false || badJson.body.aiStatus !== "error") {
+      throw new Error(`Malformed JSON should report aiAvailable=false honestly, got ${JSON.stringify(badJson)}`);
+    }
+  });
+
   console.log(`\n=== RESULTS: ${passed}/${total} TESTS PASSED ===`);
   if (passed !== total) {
     process.exit(1);

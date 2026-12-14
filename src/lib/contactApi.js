@@ -6,7 +6,11 @@
 
 const ENDPOINT_URL = "/api/contact";
 
-async function postToEndpoint(payload, timeoutMs = 22000) {
+async function postToEndpoint(
+  payload,
+  timeoutMs = 22000,
+  fallbackMessage = "Something went wrong while submitting your inquiry. Please try again."
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -31,19 +35,14 @@ async function postToEndpoint(payload, timeoutMs = 22000) {
     }
 
     if (!res.ok) {
-      const err = new Error(
-        parsed?.error ||
-          "Something went wrong while submitting your inquiry. Please try again."
-      );
+      const err = new Error(parsed?.error || fallbackMessage);
       err.status = res.status;
       err.duplicate = Boolean(parsed?.duplicate);
       throw err;
     }
 
     if (!parsed || typeof parsed !== "object") {
-      throw new Error(
-        "Something went wrong while submitting your inquiry. Please try again."
-      );
+      throw new Error(fallbackMessage);
     }
 
     return parsed;
@@ -51,12 +50,16 @@ async function postToEndpoint(payload, timeoutMs = 22000) {
     clearTimeout(timer);
     if (err.name === "AbortError") {
       throw new Error(
-        "Request timed out while submitting your inquiry. Please try again."
+        payload?.action === "improve" || payload?.action === "validate"
+          ? "The AI helper took too long to respond. Please try again in a moment or edit your message manually."
+          : "Request timed out while submitting your inquiry. Please try again."
       );
     }
     if (err instanceof TypeError) {
       throw new Error(
-        "Something went wrong while reaching the server. Please try again or reach out via Gmail or phone below."
+        payload?.action === "improve" || payload?.action === "validate"
+          ? "Could not reach the AI helper right now. You can continue editing and submit your inquiry directly."
+          : "Something went wrong while reaching the server. Please try again or reach out via Gmail or phone below."
       );
     }
     throw err;
@@ -67,6 +70,8 @@ export async function validateDescription({ message, inquiryType }) {
   if (!message || message.trim().length < 5) {
     return {
       ok: true,
+      aiAvailable: false,
+      aiStatus: "skipped",
       classification: "NEEDS_CLARIFICATION",
       reason: "Message is too short.",
       feedback:
@@ -76,17 +81,27 @@ export async function validateDescription({ message, inquiryType }) {
   }
 
   try {
-    return await postToEndpoint({
-      action: "validate",
-      message: message.trim(),
-      inquiryType: inquiryType || "General inquiry",
-    });
-  } catch {
+    return await postToEndpoint(
+      {
+        action: "validate",
+        message: message.trim(),
+        inquiryType: inquiryType || "General inquiry",
+      },
+      12000,
+      "Automated review is unavailable right now. You can still submit your inquiry directly."
+    );
+  } catch (err) {
     return {
       ok: true,
+      aiAvailable: false,
+      aiStatus: "error",
+      aiError:
+        err?.message ||
+        "Automated review is unavailable right now. You can still submit your inquiry directly.",
       classification: "RELEVANT",
-      reason: "Validation skipped.",
-      feedback: "Ready to submit directly.",
+      reason: "Automated review skipped.",
+      feedback:
+        "Automated review is unavailable right now. You can still submit your inquiry directly.",
       suggestion: null,
       isFallback: true,
     };
@@ -95,14 +110,19 @@ export async function validateDescription({ message, inquiryType }) {
 
 export async function improveDescription({ message, inquiryType }) {
   try {
-    return await postToEndpoint({
-      action: "improve",
-      message: message.trim(),
-      inquiryType: inquiryType || "General inquiry",
-    });
-  } catch {
+    return await postToEndpoint(
+      {
+        action: "improve",
+        message: message.trim(),
+        inquiryType: inquiryType || "General inquiry",
+      },
+      12000,
+      "Could not generate a refinement right now. Please try again in a moment or edit your message manually."
+    );
+  } catch (err) {
     throw new Error(
-      "Could not generate suggestion at this moment. You can continue editing manually."
+      err?.message ||
+        "Could not generate a refinement right now. Please try again in a moment or edit your message manually."
     );
   }
 }

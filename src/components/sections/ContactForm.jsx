@@ -138,16 +138,29 @@ export default function ContactForm() {
         SPAM_OR_IRRELEVANT: "spam",
       };
 
+      const isUnavailable =
+        result.aiAvailable === false &&
+        classification !== "SPAM_OR_IRRELEVANT" &&
+        classification !== "NEEDS_CLARIFICATION";
+
       setAiState({
-        status: statusMap[classification] || "relevant",
+        status: isUnavailable
+          ? "unavailable"
+          : statusMap[classification] || "relevant",
         feedback:
           result.feedback ||
-          (classification === "RELEVANT"
-            ? "Inquiry looks relevant and clear."
-            : "Could you tell me a little more about what you're looking to build?"),
+          (isUnavailable
+            ? "Automated review is unavailable right now. You can still submit your inquiry directly."
+            : classification === "RELEVANT"
+              ? "Inquiry looks relevant and clear."
+              : "Could you tell me a little more about what you're looking to build?"),
         suggestion: result.suggestion || null,
         improving: false,
-        showSuggestion: false,
+        showSuggestion: Boolean(
+          classification === "NEEDS_CLARIFICATION" &&
+            result.aiAvailable !== false &&
+            result.suggestion
+        ),
         lastCheckedMessage: msg,
       });
     } catch {
@@ -177,12 +190,22 @@ export default function ContactForm() {
           suggestion: res.improvedText,
           showSuggestion: true,
         }));
+      } else {
+        setAiState((prev) => ({
+          ...prev,
+          improving: false,
+          showSuggestion: false,
+          feedback:
+            "Could not generate a suggestion right now. Please continue writing your message.",
+        }));
       }
-    } catch {
+    } catch (err) {
       setAiState((prev) => ({
         ...prev,
         improving: false,
+        showSuggestion: false,
         feedback:
+          err?.message ||
           "Could not generate suggestion right now. Please continue writing your message.",
       }));
     }
@@ -607,6 +630,13 @@ export default function ContactForm() {
           {aiState.status === "relevant" && (
             <div className="ai-status-indicator relevant" aria-live="polite">
               <span>✓</span> {aiState.feedback || "Ready to submit"}
+            </div>
+          )}
+
+          {aiState.status === "unavailable" && (
+            <div className="ai-status-indicator analyzing" aria-live="polite">
+              {aiState.feedback ||
+                "Automated review is unavailable right now. You can still submit your inquiry directly."}
             </div>
           )}
 
