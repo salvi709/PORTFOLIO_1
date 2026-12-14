@@ -1,8 +1,39 @@
 import { processInquiryPayload } from "../server/inquiryHandler.js";
 import { fetchGithubActivity } from "../server/githubHandler.js";
 import { profileConfig } from "../config/profileConfig.js";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 32 * 1024;
+
+// Load .env file for dev server (Vite doesn't expose non-VITE_ vars to plugins)
+function loadEnvFile() {
+  const envPath = path.resolve(__dirname, "../../.env");
+  if (!fs.existsSync(envPath)) return;
+  
+  try {
+    const content = fs.readFileSync(envPath, "utf8");
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      if (!key || process.env[key] !== undefined) continue;
+      let val = line.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+  } catch {
+    // Ignore errors - production deployment doesn't need this
+  }
+}
+
+loadEnvFile();
 
 function getClientIp(req) {
   const fwd = req.headers["x-forwarded-for"];
