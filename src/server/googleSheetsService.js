@@ -450,6 +450,7 @@ export async function appendRowViaSheetsApi(
 }
 
 async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
+  const startTime = Date.now();
   const resp = await fetchImpl(appsScriptUrl, {
     method: "POST",
     redirect: "follow",
@@ -457,6 +458,9 @@ async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
     signal: AbortSignal.timeout(9000),
     body: JSON.stringify(payload),
   });
+  
+  const duration = Date.now() - startTime;
+  console.log(`[sheets] Apps Script HTTP ${resp.status} duration=${duration}ms redirected=${resp.url !== appsScriptUrl}`);
 
   if (resp.url && resp.url.includes("accounts.google.com")) {
     throw new Error("Apps Script redirected to Google Sign-In. Set Web App access to 'Anyone'.");

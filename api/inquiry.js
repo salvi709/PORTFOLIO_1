@@ -29,6 +29,17 @@ function readRawBody(req) {
 }
 
 export default async function handler(req, res) {
+  const startTime = Date.now();
+  const action = req.body?.action || "unknown";
+  
+  // Log env var presence (never values)
+  const envCheck = {
+    gemini: !!process.env.GEMINI_API_KEY,
+    sheets: !!(process.env.GOOGLE_APPS_SCRIPT_URL || process.env.GOOGLE_SHEETS_SPREADSHEET_ID),
+    resend: !!process.env.RESEND_API_KEY,
+  };
+  console.log(`[api] action=${action} env=${JSON.stringify(envCheck)}`);
+  
   if (req.method === "OPTIONS") {
     return res.status(204).end();
   }
@@ -70,9 +81,12 @@ export default async function handler(req, res) {
 
   try {
     const result = await processInquiryPayload(payload || {}, getClientIp(req));
+    const duration = Date.now() - startTime;
+    console.log(`[api] action=${action} status=${result.status} duration=${duration}ms`);
     return res.status(result.status).json(result.body);
   } catch (err) {
-    console.error("[api] Unhandled error:", err?.message || "Unknown error");
+    const duration = Date.now() - startTime;
+    console.error(`[api] action=${action} error duration=${duration}ms:`, err?.message || "Unknown error");
     const isAiAction = payload?.action === "improve" || payload?.action === "validate";
     return res.status(500).json({
       ok: false,
