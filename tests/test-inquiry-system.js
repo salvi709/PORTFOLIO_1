@@ -607,6 +607,251 @@ async function runTests() {
     }
   });
 
+  // --- Part 4: /api/contact, Strict Categories, Apps Script Bridge & Resend Email Independence ---
+  await test("Live /api/contact ping & GET 405 match /api/inquiry", async () => {
+    const contactUrl = BASE_URL.replace(/\/api\/inquiry$/, "/api/contact");
+    const ping = await fetch(contactUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ping" }),
+    });
+    const pingJson = await ping.json().catch(() => ({}));
+    if (ping.status !== 200 || !pingJson.ok) {
+      throw new Error(`/api/contact ping failed: ${ping.status}`);
+    }
+    const getRes = await fetch(contactUrl, { method: "GET" });
+    if (getRes.status !== 405) {
+      throw new Error(`Expected 405 on GET /api/contact, got ${getRes.status}`);
+    }
+  });
+
+  await test("Rejects missing required fields, invalid email, and invalid inquiry type with 400", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+
+    const missingName = await processInquiryPayload(
+      { action: "submit", name: "", email: "a@example.com", inquiryType: "UI/UX design", message: "Valid message text here." },
+      "127.0.0.10",
+      { env: {} }
+    );
+    if (missingName.status !== 400) throw new Error(`Expected 400 for missing name, got ${missingName.status}`);
+
+    const badEmail = await processInquiryPayload(
+      { action: "submit", name: "Valid Name", email: "not-an-email", inquiryType: "UI/UX design", message: "Valid message text here." },
+      "127.0.0.11",
+      { env: {} }
+    );
+    if (badEmail.status !== 400) throw new Error(`Expected 400 for bad email, got ${badEmail.status}`);
+
+    const badCategory = await processInquiryPayload(
+      { action: "submit", name: "Valid Name", email: "valid@example.com", inquiryType: "Crypto Mining", message: "Valid message text here." },
+      "127.0.0.12",
+      { env: {} }
+    );
+    if (badCategory.status !== 400) throw new Error(`Expected 400 for invalid inquiry type, got ${badCategory.status}`);
+  });
+
+  await test("Apps Script: handles valid save + emailSent, /dev rejection, HTML/login error, and Graphic design compatibility", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+    const { getGoogleSheetsConfigDiagnostics } = await import("../src/server/googleSheetsService.js");
+
+    // /dev URL must be rejected cleanly
+    const devDiag = getGoogleSheetsConfigDiagnostics({
+      GOOGLE_APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycb1234567890/dev",
+    });
+    if (devDiag.configured || devDiag.appsScriptUrlReason !== "apps_script_dev_url_not_allowed") {
+      throw new Error(`Expected /dev URL rejection, got ${JSON.stringify(devDiag)}`);
+    }
+
+    // Quoted /exec URL is accepted
+    const validExecDiag = getGoogleSheetsConfigDiagnostics({
+      GOOGLE_APPS_SCRIPT_URL: '"https://script.google.com/macros/s/AKfycb1234567890/exec"',
+    });
+    if (!validExecDiag.configured || validExecDiag.backend !== "google_apps_script") {
+      throw new Error(`Expected quoted /exec URL to be accepted, got ${JSON.stringify(validExecDiag)}`);
+    }
+
+    // Apps Script returning HTML or login redirect -> 502, never fake success
+    const htmlFail = await processInquiryPayload(
+      {
+        action: "submit",
+        name: "Html Fail",
+        email: "htmlfail@example.com",
+        inquiryType: "Website development",
+        message: "Testing HTML response failure from Apps Script.",
+      },
+      "127.0.0.20",
+      {
+        env: { GOOGLE_APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbTEST123456/exec" },
+        fetchImpl: async () => new Response("<html>Sign in</html>", { status: 200 }),
+      }
+    );
+    if (htmlFail.status !== 502 || htmlFail.body.ok) {
+      throw new Error(`Expected 502 on HTML Apps Script response, got ${JSON.stringify(htmlFail)}`);
+    }
+
+    // Graphic design compatibility bridge against older deployed Code.gs
+    const receivedCalls = [];
+    const compatOk = await processInquiryPayload(
+      {
+        action: "submit",
+        name: "Designer Client",
+        email: "designer@example.com",
+        inquiryType: "Graphic design",
+        message: "Need poster design and brand identity graphics for launch.",
+      },
+      "127.0.0.21",
+      {
+        env: { GOOGLE_APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbTEST123456/exec" },
+        fetchImpl: async (_url, init) => {
+          const sent = JSON.parse(init.body);
+          receivedCalls.push(sent);
+          if (sent.inquiryType === "Graphic design") {
+            return new Response(
+              JSON.stringify({ ok: false, error: "Invalid Inquiry Type." }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              submissionId: "INQ-20261214-COMPAT",
+              dateTime: "2026-12-14 18:00:00 IST",
+              status: "New",
+              rowNumber: 5,
+              emailSent: true,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }
+    );
+    if (compatOk.status !== 200 || !compatOk.body.ok || !compatOk.body.emailSent || receivedCalls.length !== 2) {
+      throw new Error(`Graphic design compatibility bridge failed: ${JSON.stringify(compatOk)}`);
+    }
+    if (receivedCalls[1].inquiryType !== "Other" || receivedCalls[1].subject !== "Graphic Design Inquiry") {
+      throw new Error(`Unexpected fallback payload: ${JSON.stringify(receivedCalls[1])}`);
+    }
+  });
+
+  await test("Resend email delivery runs independently from DB save (no duplicate rows on email failure, no double email)", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+
+    let sheetsCalls = 0;
+    let resendCalls = 0;
+    let sawSkipEmail = false;
+    const baseEnv = {
+      GOOGLE_APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbTEST123456/exec",
+      RESEND_API_KEY: "re_test_key_value",
+      RESEND_FROM_EMAIL: "Portfolio <noreply@example.com>",
+      CONTACT_RECIPIENT_EMAIL: "draque.67907@gmail.com",
+    };
+
+    const sheetsMock = async (_url, init) => {
+      sheetsCalls++;
+      const parsed = JSON.parse(init.body);
+      sawSkipEmail = parsed.skipEmail === true;
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          submissionId: `INQ-20261214-R00${sheetsCalls}`,
+          dateTime: "2026-12-14 18:10:00 IST",
+          status: "New",
+          emailSent: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    // Case 1: DB succeeds + Resend fails -> 200 ok:true, emailSent:false, emailStatus:'failed', duplicate retry blocked (409)
+    const failPayload = {
+      action: "submit",
+      name: "Email Fail Test",
+      email: "emailfail@example.com",
+      phone: "+91 9876543210",
+      inquiryType: "Collaboration",
+      message: "Checking that Resend failure never drops DB save or creates duplicates.",
+    };
+    const resFail = await processInquiryPayload(failPayload, "127.0.0.30", {
+      env: baseEnv,
+      fetchImpl: sheetsMock,
+      emailFetchImpl: async () => {
+        resendCalls++;
+        return new Response(JSON.stringify({ message: "provider down" }), { status: 503 });
+      },
+    });
+    if (resFail.status !== 200 || !resFail.body.ok || resFail.body.emailSent !== false || resFail.body.emailStatus !== "failed") {
+      throw new Error(`Expected honest partial-success response on email failure, got ${JSON.stringify(resFail)}`);
+    }
+    if (!sawSkipEmail || sheetsCalls !== 1 || resendCalls !== 1) {
+      throw new Error(`Expected skipEmail=true and 1 call each, got skip=${sawSkipEmail} sheets=${sheetsCalls} resend=${resendCalls}`);
+    }
+
+    // Repeated submission after DB save + email failure must return 409 (no duplicate sheet row!)
+    const retryDup = await processInquiryPayload(failPayload, "127.0.0.30", {
+      env: baseEnv,
+      fetchImpl: sheetsMock,
+      emailFetchImpl: async () => new Response(JSON.stringify({ id: "em_1" }), { status: 200 }),
+    });
+    if (retryDup.status !== 409 || !retryDup.body.duplicate || sheetsCalls !== 1) {
+      throw new Error(`Expected 409 duplicate guard to prevent second row, got ${JSON.stringify(retryDup)}`);
+    }
+
+    // Case 2: DB succeeds + Resend succeeds -> 200 ok:true, emailSent:true, emailStatus:'sent'
+    let capturedEmailBody = null;
+    const resOk = await processInquiryPayload(
+      {
+        action: "submit",
+        name: "Full Flow <User>",
+        email: "fullflow@example.com",
+        phone: "+91 9552407124",
+        inquiryType: "Video editing",
+        message: "Looking for a launch reel edit with smooth transitions.",
+      },
+      "127.0.0.31",
+      {
+        env: baseEnv,
+        fetchImpl: sheetsMock,
+        emailFetchImpl: async (_url, init) => {
+          capturedEmailBody = JSON.parse(init.body);
+          return new Response(JSON.stringify({ id: "em_ok_1" }), { status: 200 });
+        },
+      }
+    );
+    if (resOk.status !== 200 || !resOk.body.ok || resOk.body.emailSent !== true || resOk.body.emailStatus !== "sent") {
+      throw new Error(`Expected full Resend success, got ${JSON.stringify(resOk)}`);
+    }
+    if (
+      !capturedEmailBody?.html ||
+      capturedEmailBody.html.includes("<User>") ||
+      !capturedEmailBody.html.includes("Submission ID:") ||
+      !capturedEmailBody.html.includes("Subject") ||
+      capturedEmailBody.reply_to !== "fullflow@example.com"
+    ) {
+      throw new Error("Resend HTML email payload missing expected escaped fields or Reply-To");
+    }
+  });
+
+  await test("Code.gs accepts Graphic design and skips MailApp when skipEmail=true", async () => {
+    const ctx = loadAppsScriptSandbox();
+    const res = ctx.runDoPost({
+      postData: {
+        type: "application/json",
+        contents: JSON.stringify({
+          action: "submit",
+          name: "Riya Patel",
+          email: "riya@example.com",
+          inquiryType: "Graphic design",
+          subject: "Brand Poster Series",
+          message: "Need editorial posters for our upcoming launch event.",
+          skipEmail: true,
+        }),
+      },
+    });
+    if (!res.ok || ctx.appendedRows.length !== 1 || ctx.sentEmails.length !== 0 || !res.emailSkipped) {
+      throw new Error(`Expected Graphic design row saved with MailApp skipped, got ${JSON.stringify(res)}`);
+    }
+  });
+
   console.log(`\n=== RESULTS: ${passed}/${total} TESTS PASSED ===`);
   if (passed !== total) {
     process.exit(1);

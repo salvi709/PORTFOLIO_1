@@ -7,6 +7,42 @@ import { fetchGithubActivity } from "./src/server/githubHandler.js";
 import { profileConfig } from "./src/config/profileConfig.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function loadOptionalEnvFiles() {
+  const candidates = [".env.production.local", ".env.local", ".env.production", ".env"];
+  for (const filename of candidates) {
+    const filePath = path.resolve(__dirname, filename);
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      if (typeof process.loadEnvFile === "function") {
+        process.loadEnvFile(filePath);
+      } else {
+        const content = fs.readFileSync(filePath, "utf8");
+        for (const rawLine of content.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith("#")) continue;
+          const eqIdx = line.indexOf("=");
+          if (eqIdx <= 0) continue;
+          const key = line.slice(0, eqIdx).replace(/^export\s+/, "").trim();
+          if (!key || process.env[key] !== undefined) continue;
+          let val = line.slice(eqIdx + 1).trim();
+          if (
+            (val.startsWith('"') && val.endsWith('"')) ||
+            (val.startsWith("'") && val.endsWith("'"))
+          ) {
+            val = val.slice(1, -1);
+          }
+          process.env[key] = val;
+        }
+      }
+    } catch {
+      // Ignore unreadable env files; platform-injected env vars remain authoritative
+    }
+  }
+}
+
+loadOptionalEnvFiles();
+
 const DIST_DIR = path.resolve(__dirname, "dist");
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_BODY_BYTES = 32 * 1024;
@@ -41,10 +77,16 @@ function sendJson(res, status, data) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  let reqUrl;
+  try {
+    reqUrl = new URL(req.url || "/", "http://localhost");
+  } catch {
+    sendJson(res, 400, { ok: false, error: "Invalid request URL." });
+    return;
+  }
   const pathname = reqUrl.pathname;
 
-  if (pathname === "/api/inquiry") {
+  if (pathname === "/api/inquiry" || pathname === "/api/contact") {
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       res.end();
@@ -58,6 +100,12 @@ const server = http.createServer(async (req, res) => {
     let body = "";
     let size = 0;
     let aborted = false;
+
+    req.on("error", () => {
+      if (!res.headersSent) {
+        sendJson(res, 400, { ok: false, error: "Request stream error." });
+      }
+    });
 
     req.on("data", (chunk) => {
       size += chunk.length;

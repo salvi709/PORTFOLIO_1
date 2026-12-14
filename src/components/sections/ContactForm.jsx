@@ -1,5 +1,17 @@
 import React, { useRef, useState } from "react";
-import { profileConfig, buildMailtoHref } from "../../config/profileConfig";
+import {
+  Briefcase,
+  Check,
+  Film,
+  Globe,
+  GraduationCap,
+  Layers,
+  MessageSquare,
+  Palette,
+  PenTool,
+  Users,
+} from "lucide-react";
+import { INQUIRY_CATEGORIES } from "../../config/inquiryTypes";
 import useContentRefresh from "../../hooks/useContentRefresh";
 import {
   validateDescription,
@@ -7,19 +19,21 @@ import {
   submitInquiry,
 } from "../../lib/contactApi";
 
-const INQUIRY_TYPES = [
-  "Freelance opportunity",
-  "Website development",
-  "UI/UX design",
-  "Video editing",
-  "Collaboration",
-  "Internship opportunity",
-  "General inquiry",
-  "Other",
-];
+const CATEGORY_ICONS = {
+  globe: Globe,
+  palette: Palette,
+  film: Film,
+  penTool: PenTool,
+  briefcase: Briefcase,
+  graduationCap: GraduationCap,
+  users: Users,
+  messageSquare: MessageSquare,
+  layers: Layers,
+};
 
 export default function ContactForm() {
   const root = useRef(null);
+  const categoryRefs = useRef([]);
   useContentRefresh(root);
 
   const [formData, setFormData] = useState({
@@ -47,6 +61,7 @@ export default function ContactForm() {
   });
 
   const inFlightRef = useRef(false);
+  const isSubmitting = submitState.status === "submitting";
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -69,6 +84,35 @@ export default function ContactForm() {
     }
   };
 
+  const handleSelectInquiryType = (value) => {
+    if (isSubmitting) return;
+    setFormData((prev) => ({ ...prev, inquiryType: value }));
+    if (submitState.status === "error") {
+      setSubmitState({ status: "idle", message: "", resultData: null });
+    }
+  };
+
+  const handleCategoryKeyDown = (e, index) => {
+    const total = INQUIRY_CATEGORIES.length;
+    let nextIndex = null;
+
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      nextIndex = (index + 1) % total;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      nextIndex = (index - 1 + total) % total;
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+    } else if (e.key === "End") {
+      nextIndex = total - 1;
+    }
+
+    if (nextIndex !== null) {
+      e.preventDefault();
+      handleSelectInquiryType(INQUIRY_CATEGORIES[nextIndex].value);
+      categoryRefs.current[nextIndex]?.focus();
+    }
+  };
+
   const handleDescriptionBlur = async () => {
     const msg = formData.message.trim();
     if (
@@ -84,7 +128,7 @@ export default function ContactForm() {
     try {
       const result = await validateDescription({
         message: msg,
-        inquiryType: formData.inquiryType,
+        inquiryType: formData.inquiryType || "General inquiry",
       });
 
       const classification = result.classification || "RELEVANT";
@@ -123,7 +167,7 @@ export default function ContactForm() {
     try {
       const res = await improveDescription({
         message: formData.message,
-        inquiryType: formData.inquiryType,
+        inquiryType: formData.inquiryType || "General inquiry",
       });
 
       if (res && res.improvedText) {
@@ -160,12 +204,12 @@ export default function ContactForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (inFlightRef.current || submitState.status === "submitting") return;
+    if (inFlightRef.current || isSubmitting) return;
 
     const name = formData.name.trim();
     const email = formData.email.trim();
     const phone = formData.phone.trim();
-    const inquiryType = formData.inquiryType || "General inquiry";
+    const inquiryType = formData.inquiryType.trim();
     const message = formData.message.trim();
 
     if (!name || name.length < 2) {
@@ -200,6 +244,16 @@ export default function ContactForm() {
       }
     }
 
+    if (!inquiryType) {
+      setSubmitState({
+        status: "error",
+        message: "Please select an inquiry type before submitting.",
+        resultData: null,
+      });
+      categoryRefs.current[0]?.focus();
+      return;
+    }
+
     if (!message || message.length < 10) {
       setSubmitState({
         status: "error",
@@ -223,7 +277,7 @@ export default function ContactForm() {
     inFlightRef.current = true;
     setSubmitState({
       status: "submitting",
-      message: "Validating and saving your inquiry...",
+      message: "Saving and sending your inquiry...",
       resultData: null,
     });
 
@@ -300,7 +354,7 @@ export default function ContactForm() {
           status: "success",
           message:
             response.message ||
-            "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
+            "Your inquiry has been received. I'll get back to you soon.",
           resultData: submittedSummary,
         });
       } else {
@@ -320,32 +374,6 @@ export default function ContactForm() {
     } finally {
       inFlightRef.current = false;
     }
-  };
-
-  const getPrefilledMailtoHref = () => {
-    const cleanInquiryType = formData.inquiryType || "General inquiry";
-    const subjectLine = `New Portfolio Inquiry - ${cleanInquiryType}`;
-    const body = [
-      "NEW PORTFOLIO INQUIRY",
-      "",
-      "Hello Sarthak,",
-      "",
-      "You have received a new inquiry through your portfolio website.",
-      "",
-      "CLIENT DETAILS",
-      `Name: ${formData.name.trim() || "Not provided"}`,
-      `Email: ${formData.email.trim() || "Not provided"}`,
-      `Phone: ${formData.phone.trim() || "Not provided"}`,
-      "",
-      "INQUIRY DETAILS",
-      `Service: ${cleanInquiryType}`,
-      `Message: ${formData.message.trim() || "(Write your inquiry here)"}`,
-      "",
-      "Regards,",
-      formData.name.trim() || "Portfolio Visitor",
-    ].join("\n");
-
-    return buildMailtoHref({ subject: subjectLine, body });
   };
 
   const handleReset = () => {
@@ -372,6 +400,9 @@ export default function ContactForm() {
     });
   };
 
+  const emailFailedAfterSave =
+    submitState.resultData?.emailStatus === "failed";
+
   return (
     <div ref={root} className="contact-form-extension" data-story-extra>
       {submitState.status === "success" ? (
@@ -389,6 +420,12 @@ export default function ContactForm() {
               </>
             ) : null}
           </p>
+          {emailFailedAfterSave && (
+            <p className="contact-email-warning">
+              Note: Your inquiry was saved safely, though the automatic email
+              notification could not be sent right now.
+            </p>
+          )}
           <div className="contact-result-meta">
             <span>
               Submission ID:{" "}
@@ -408,7 +445,7 @@ export default function ContactForm() {
             </span>
             <span>
               Status:{" "}
-              <strong className="text-lavender-electric">
+              <strong className="contact-meta-status">
                 {submitState.resultData?.submissionStatus || "New"}
               </strong>
             </span>
@@ -425,7 +462,12 @@ export default function ContactForm() {
           </div>
         </div>
       ) : (
-        <form className="contact-form" onSubmit={handleSubmit} noValidate>
+        <form
+          className="contact-form"
+          onSubmit={handleSubmit}
+          noValidate
+          aria-busy={isSubmitting}
+        >
           {/* Honeypot field for bot protection */}
           <input
             type="text"
@@ -434,7 +476,7 @@ export default function ContactForm() {
             onChange={handleChange}
             tabIndex={-1}
             autoComplete="off"
-            style={{ display: "none" }}
+            className="contact-honeypot"
             aria-hidden="true"
           />
 
@@ -451,7 +493,7 @@ export default function ContactForm() {
                 required
                 maxLength={100}
                 placeholder="What should I call you?"
-                disabled={submitState.status === "submitting"}
+                disabled={isSubmitting}
               />
             </label>
             <label htmlFor="contact-email">
@@ -466,13 +508,13 @@ export default function ContactForm() {
                 required
                 maxLength={254}
                 placeholder="Where the reply should land"
-                disabled={submitState.status === "submitting"}
+                disabled={isSubmitting}
               />
             </label>
           </div>
 
-          {/* Row 2: Phone Number (optional) and Inquiry Type */}
-          <div className="contact-form-grid">
+          {/* Row 2: Phone Number (optional) */}
+          <div className="contact-form-grid contact-form-grid-single">
             <label htmlFor="contact-phone">
               Phone number (optional)
               <input
@@ -484,29 +526,61 @@ export default function ContactForm() {
                 autoComplete="tel"
                 maxLength={25}
                 placeholder="e.g. +91 98765 43210"
-                disabled={submitState.status === "submitting"}
+                disabled={isSubmitting}
               />
-            </label>
-            <label htmlFor="contact-type">
-              Inquiry type
-              <select
-                id="contact-type"
-                name="inquiryType"
-                value={formData.inquiryType}
-                onChange={handleChange}
-                disabled={submitState.status === "submitting"}
-              >
-                <option value="">Choose the closest fit</option>
-                {INQUIRY_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
             </label>
           </div>
 
-          {/* Row 3: Message */}
+          {/* Row 3: Redesigned Interactive Inquiry Type Selector */}
+          <fieldset className="inquiry-type-fieldset" disabled={isSubmitting}>
+            <legend className="inquiry-type-legend">
+              <span>What are we talking about? *</span>
+              <span className="inquiry-type-hint">Choose one</span>
+            </legend>
+            <div
+              className="inquiry-type-grid"
+              role="radiogroup"
+              aria-label="Inquiry type"
+              aria-required="true"
+            >
+              {INQUIRY_CATEGORIES.map((category, index) => {
+                const Icon = CATEGORY_ICONS[category.icon] || Layers;
+                const isSelected = formData.inquiryType === category.value;
+                const tabIndex =
+                  isSelected || (!formData.inquiryType && index === 0) ? 0 : -1;
+
+                return (
+                  <button
+                    key={category.value}
+                    ref={(el) => {
+                      categoryRefs.current[index] = el;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    tabIndex={tabIndex}
+                    onClick={() => handleSelectInquiryType(category.value)}
+                    onKeyDown={(e) => handleCategoryKeyDown(e, index)}
+                    className={`inquiry-type-card${isSelected ? " selected" : ""}`}
+                    disabled={isSubmitting}
+                  >
+                    <span className="inquiry-type-icon" aria-hidden="true">
+                      <Icon size={16} strokeWidth={1.85} />
+                    </span>
+                    <span className="inquiry-type-copy">
+                      <span className="inquiry-type-title">{category.label}</span>
+                      <span className="inquiry-type-desc">{category.description}</span>
+                    </span>
+                    <span className="inquiry-type-check" aria-hidden="true">
+                      {isSelected && <Check size={12} strokeWidth={2.75} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Row 4: Message */}
           <label htmlFor="contact-message">
             Message *
             <textarea
@@ -520,7 +594,7 @@ export default function ContactForm() {
               maxLength={3000}
               rows={5}
               placeholder="Share the idea, goals, or timeline. A rough brief is completely fine."
-              disabled={submitState.status === "submitting"}
+              disabled={isSubmitting}
             />
           </label>
 
@@ -547,7 +621,7 @@ export default function ContactForm() {
                   className="ai-btn-sm"
                   title="Refine clarity while preserving your exact meaning"
                 >
-                  {aiState.improving ? "Refining..." : "✨ Improve message"}
+                  {aiState.improving ? "Refining..." : "Refine message"}
                 </button>
               </div>
               <p className="ai-feedback-message">
@@ -600,54 +674,51 @@ export default function ContactForm() {
 
           {submitState.status === "error" && (
             <div className="contact-result-card error" role="alert">
-              <p className="text-sm text-red-300 font-medium mb-2">
-                Submission notice:
-              </p>
-              <p className="text-xs text-secondary mb-3">{submitState.message}</p>
-              <div className="flex flex-wrap gap-2">
+              <p className="contact-error-title">Submission notice:</p>
+              <p className="contact-error-body">{submitState.message}</p>
+              <div className="contact-error-actions">
                 <button
                   type="submit"
                   className="ai-btn-sm primary"
-                  disabled={submitState.status === "submitting"}
+                  disabled={isSubmitting}
                 >
                   Retry submission ↗
                 </button>
-                <a href={getPrefilledMailtoHref()} className="ai-btn-sm">
-                  Email via Gmail instead ↗
-                </a>
-                <a href={profileConfig.phoneHref} className="ai-btn-sm">
-                  Call {profileConfig.phone} ↗
-                </a>
               </div>
             </div>
           )}
 
-          <div className="contact-form-action mt-6">
+          <div className="contact-form-action">
             <button
               type="submit"
-              disabled={submitState.status === "submitting"}
+              className="contact-submit-btn"
+              disabled={isSubmitting}
               aria-describedby="inquiry-workflow"
             >
-              {submitState.status === "submitting" ? (
+              {isSubmitting ? (
                 <>
-                  <span className="spinner-dot" /> Sending inquiry...
+                  <span className="spinner-dot" aria-hidden="true" />
+                  <span>Sending inquiry...</span>
                 </>
               ) : (
                 <>
-                  Send inquiry <span aria-hidden="true">↗</span>
+                  <span>Submit inquiry</span>
+                  <span className="contact-submit-arrow" aria-hidden="true">
+                    ↗
+                  </span>
                 </>
               )}
             </button>
             <p id="inquiry-workflow">
-              Your inquiry is validated and delivered directly to Sarthak.
+              One step saves your inquiry and notifies Sarthak directly.
               <br />
-              Or reach out directly via Gmail or phone below.
+              Direct Gmail, phone, WhatsApp, and social links sit just below.
             </p>
           </div>
 
           <p className="contact-privacy-note">
             Privacy notice: Your name, contact details, and inquiry message are collected solely to
-            review and respond to your message. No third-party tracking or credential exposure.
+            review and respond to your message. No credentials are exposed in the browser.
           </p>
         </form>
       )}

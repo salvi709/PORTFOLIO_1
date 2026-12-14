@@ -1,16 +1,10 @@
 import crypto from "crypto";
-import { saveInquiryToGoogleSheets } from "./googleSheetsService.js";
-
-const ALLOWED_INQUIRY_TYPES = new Set([
-  "Freelance opportunity",
-  "Website development",
-  "UI/UX design",
-  "Video editing",
-  "Collaboration",
-  "Internship opportunity",
-  "General inquiry",
-  "Other",
-]);
+import { matchInquiryType } from "../config/inquiryTypes.js";
+import { isResendConfigured, sendInquiryEmailViaResend } from "./emailService.js";
+import {
+  getGoogleSheetsConfigDiagnostics,
+  saveInquiryToGoogleSheets,
+} from "./googleSheetsService.js";
 
 // Sliding-window rate limiters (bounded in memory)
 const ipRateStore = new Map();
@@ -40,7 +34,7 @@ function pruneAndCheckRate(store, key, limit, windowMs) {
   return true;
 }
 
-function checkAndRecordDuplicate(fingerprint) {
+function isDuplicateFingerprint(fingerprint) {
   const now = Date.now();
   if (recentFingerprintStore.size > 1000) {
     for (const [fp, ts] of recentFingerprintStore.entries()) {
@@ -48,11 +42,11 @@ function checkAndRecordDuplicate(fingerprint) {
     }
   }
   const prev = recentFingerprintStore.get(fingerprint);
-  if (prev && now - prev < DUPLICATE_WINDOW_MS) {
-    return true;
-  }
-  recentFingerprintStore.set(fingerprint, now);
-  return false;
+  return Boolean(prev && now - prev < DUPLICATE_WINDOW_MS);
+}
+
+function recordDuplicateFingerprint(fingerprint) {
+  recentFingerprintStore.set(fingerprint, Date.now());
 }
 
 function decodeHtmlEntities(str) {
@@ -106,15 +100,16 @@ export function decodeAndCleanInput(input) {
   return cleaned.trim();
 }
 
-function normalizeInquiryType(raw) {
+function resolveStrictInquiryType(raw) {
   const val = decodeAndCleanInput(raw);
-  if (ALLOWED_INQUIRY_TYPES.has(val)) return val;
-  for (const allowed of ALLOWED_INQUIRY_TYPES) {
-    if (allowed.toLowerCase() === val.toLowerCase()) return allowed;
+  if (!val) {
+    return { ok: true, value: "General inquiry" };
   }
-  if (val.toLowerCase() === "something else") return "Other";
-  if (val) return "Other";
-  return "General inquiry";
+  const matched = matchInquiryType(val);
+  if (!matched) {
+    return { ok: false, value: null };
+  }
+  return { ok: true, value: matched };
 }
 
 function isValidEmail(email) {
@@ -195,7 +190,8 @@ function buildSubmissionId() {
   return `INQ-${datePart}-${randPart}`;
 }
 
-export async function processInquiryPayload(rawData, clientIp = "unknown") {
+export async function processInquiryPayload(rawData, clientIp = "unknown", options = {}) {
+  const env = options.env || process.env;
   const data = rawData && typeof rawData === "object" ? rawData : {};
   const action = String(data.action || "submit");
 
@@ -217,7 +213,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown") {
     };
   }
 
-  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const apiKey = (env.GEMINI_API_KEY || "").trim();
 
   if (action === "validate") {
     const message = decodeAndCleanInput(data.message);
@@ -310,7 +306,7 @@ Message: "${message}"`;
   const rawName = decodeAndCleanInput(data.fullName !== undefined ? data.fullName : data.name);
   const rawEmail = decodeAndCleanInput(data.email).toLowerCase();
   const rawPhone = decodeAndCleanInput(data.phone);
-  const rawInquiryType = normalizeInquiryType(data.inquiryType || data.projectType);
+  const inquiryTypeCheck = resolveStrictInquiryType(data.inquiryType || data.projectType);
   const rawMessage = decodeAndCleanInput(data.message);
 
   if (rawName.length < 2 || rawName.length > 100) {
@@ -333,6 +329,16 @@ Message: "${message}"`;
       body: { ok: false, error: "Phone number format looks invalid. Include 7–15 digits or leave it blank." },
     };
   }
+
+  if (!inquiryTypeCheck.ok) {
+    return {
+      status: 400,
+      body: { ok: false, error: "Please select a valid inquiry category." },
+    };
+  }
+
+  const rawInquiryType = inquiryTypeCheck.value;
+  const derivedSubject = `New Portfolio Inquiry - ${rawInquiryType}`;
 
   if (rawMessage.length < 10 || rawMessage.length > 3000) {
     return {
@@ -375,13 +381,13 @@ Message: "${message}"`;
     };
   }
 
-  // Duplicate payload check (blocks double-clicks / duplicate retries within 3 minutes)
+  // Duplicate payload check (blocks double-clicks / duplicate retries only after a successful save)
   const fingerprint = crypto
     .createHash("sha256")
     .update(`${rawEmail}|${rawInquiryType.toLowerCase()}|${rawMessage.toLowerCase()}`)
     .digest("hex");
 
-  if (checkAndRecordDuplicate(fingerprint)) {
+  if (isDuplicateFingerprint(fingerprint)) {
     return {
       status: 409,
       body: {
@@ -395,51 +401,36 @@ Message: "${message}"`;
   const fallbackSubmissionId = buildSubmissionId();
   const istNow = formatIstDateTime();
   const fallbackStatus = "New";
+  const resendEnabled = isResendConfigured(env);
 
+  let persistence;
   try {
-    const persistence = await saveInquiryToGoogleSheets({
-      submissionId: fallbackSubmissionId,
-      date: istNow.date,
-      time: istNow.time,
-      dateTime: istNow.combined,
-      fullName: rawName,
-      email: rawEmail,
-      phone: rawPhone,
-      inquiryType: rawInquiryType,
-      message: rawMessage,
-      status: fallbackStatus,
-      aiValidation: { classification: spamCheck.classification || "RELEVANT" },
-    });
-
-    if (!persistence.configured) {
-      return {
-        status: 503,
-        body: {
-          ok: false,
-          error:
-            "The inquiry form is temporarily unavailable. Please reach out via Gmail or phone below.",
-        },
-      };
-    }
-
-    const resDate = persistence.date || istNow.date;
-    const resTime = persistence.time || istNow.time;
-
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        message:
-          "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
-        submissionId: persistence.submissionId || fallbackSubmissionId,
-        date: resDate,
-        time: resTime,
-        timestamp: `${resDate} ${resTime}`,
+    persistence = await saveInquiryToGoogleSheets(
+      {
+        submissionId: fallbackSubmissionId,
+        date: istNow.date,
+        time: istNow.time,
+        dateTime: istNow.combined,
+        fullName: rawName,
+        email: rawEmail,
+        phone: rawPhone,
         inquiryType: rawInquiryType,
-        submissionStatus: persistence.status || fallbackStatus,
+        subject: derivedSubject,
+        message: rawMessage,
+        status: fallbackStatus,
+        aiValidation: { classification: spamCheck.classification || "RELEVANT" },
       },
-    };
-  } catch {
+      {
+        env,
+        fetchImpl: options.fetchImpl,
+        sheetsApiBase: options.sheetsApiBase,
+        tokenUrl: options.tokenUrl,
+        // Avoid duplicate notification emails when Resend handles email delivery on the server
+        skipEmail: resendEnabled,
+      }
+    );
+  } catch (err) {
+    console.error("[inquiry] Database save failed:", err?.message || "Unknown error");
     return {
       status: 502,
       body: {
@@ -448,4 +439,93 @@ Message: "${message}"`;
       },
     };
   }
+
+  if (!persistence.configured) {
+    const diag = getGoogleSheetsConfigDiagnostics(env);
+    console.warn("[inquiry] Storage unconfigured:", JSON.stringify(diag));
+    return {
+      status: 503,
+      body: {
+        ok: false,
+        error:
+          "The inquiry form is temporarily unavailable. Please reach out via Gmail or phone below.",
+      },
+    };
+  }
+
+  // Record duplicate guard immediately once DB save succeeds so email failures never trigger duplicate rows
+  recordDuplicateFingerprint(fingerprint);
+
+  const finalSubmissionId = persistence.submissionId || fallbackSubmissionId;
+  const resDate = persistence.date || istNow.date;
+  const resTime = persistence.time || istNow.time;
+  const finalDateTime = persistence.dateTime || `${resDate} ${resTime}`;
+
+  // Independent email notification outcome
+  let emailSent = false;
+  let emailStatus = "unconfigured";
+
+  if (resendEnabled) {
+    const emailResult = await sendInquiryEmailViaResend(
+      {
+        submissionId: finalSubmissionId,
+        dateTime: finalDateTime,
+        fullName: rawName,
+        email: rawEmail,
+        phone: rawPhone || "Not provided",
+        inquiryType: rawInquiryType,
+        subject: derivedSubject,
+        message: rawMessage,
+      },
+      {
+        env,
+        fetchImpl: options.emailFetchImpl || options.fetchImpl,
+        apiUrl: options.resendApiUrl,
+      }
+    );
+    emailSent = Boolean(emailResult.sent);
+    emailStatus = emailResult.status;
+  } else if (persistence.backend === "google_apps_script") {
+    if (persistence.emailSent === true) {
+      emailSent = true;
+      emailStatus = "sent";
+    } else if (persistence.emailSent === false) {
+      emailSent = false;
+      emailStatus = "failed";
+    } else {
+      emailSent = false;
+      emailStatus = "unconfigured";
+    }
+  }
+
+  console.info(
+    `[inquiry] Saved id=${finalSubmissionId} backend=${persistence.backend} email=${emailStatus}`
+  );
+
+  let message = "Your inquiry has been received. I'll get back to you soon.";
+  let emailNotice = null;
+  if (emailStatus === "failed") {
+    message =
+      "Your inquiry has been received, but the automatic email notification could not be sent right now. I'll still review it and get back to you soon.";
+    emailNotice = "Email notification failed to send; your inquiry is safely saved.";
+  } else if (emailStatus === "unconfigured") {
+    emailNotice = "Saved to database. Automatic email notification is not configured yet.";
+  }
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      message,
+      emailSent,
+      emailStatus,
+      ...(emailNotice ? { emailNotice } : {}),
+      submissionId: finalSubmissionId,
+      date: resDate,
+      time: resTime,
+      timestamp: finalDateTime,
+      inquiryType: rawInquiryType,
+      submissionStatus: persistence.status || fallbackStatus,
+    },
+  };
 }

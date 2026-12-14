@@ -41,14 +41,15 @@ const EXPECTED_HEADERS = [
   "Status"
 ];
 
-// 5. Strictly allowed inquiry categories
+// 5. Strictly allowed inquiry categories (synced with src/config/inquiryTypes.js)
 const ALLOWED_INQUIRY_TYPES = [
-  "Freelance opportunity",
   "Website development",
   "UI/UX design",
   "Video editing",
-  "Collaboration",
+  "Graphic design",
+  "Freelance opportunity",
   "Internship opportunity",
+  "Collaboration",
   "General inquiry",
   "Other"
 ];
@@ -304,31 +305,35 @@ function doPost(e) {
       lock.releaseLock();
     }
 
-    // 9. Send clean HTML + plain-text email notification (with validated Reply-To)
+    // 9. Send clean HTML + plain-text email notification (skipped only when server already uses Resend)
+    const skipEmail = data.skipEmail === true || String(data.skipEmail).toLowerCase() === "true";
     let emailSent = false;
-    try {
-      emailSent = sendInquiryNotificationEmail({
-        submissionId: submissionId,
-        dateTime: dateTime,
-        fullName: rawFullName,
-        email: rawEmail,
-        phone: rawPhone || "Not provided",
-        inquiryType: inquiryType,
-        subject: effectiveSubject,
-        message: rawMessage
-      });
-    } catch (mailErr) {
-      Logger.log("Notification email failed for " + submissionId + ": " + (mailErr && mailErr.message ? mailErr.message : mailErr));
+    if (!skipEmail) {
+      try {
+        emailSent = sendInquiryNotificationEmail({
+          submissionId: submissionId,
+          dateTime: dateTime,
+          fullName: rawFullName,
+          email: rawEmail,
+          phone: rawPhone || "Not provided",
+          inquiryType: inquiryType,
+          subject: effectiveSubject,
+          message: rawMessage
+        });
+      } catch (mailErr) {
+        Logger.log("Notification email failed for " + submissionId + ": " + (mailErr && mailErr.message ? mailErr.message : mailErr));
+      }
     }
 
     return jsonResponse({
       ok: true,
-      message: "Thank you for reaching out! Your inquiry has been received successfully. I'll get back to you soon.",
+      message: "Your inquiry has been received. I'll get back to you soon.",
       submissionId: submissionId,
       dateTime: dateTime,
       status: status,
       rowNumber: rowNumber,
-      emailSent: emailSent
+      emailSent: skipEmail ? null : emailSent,
+      emailSkipped: skipEmail
     });
   } catch (err) {
     Logger.log("doPost internal error: " + (err && err.stack ? err.stack : err));
@@ -510,6 +515,7 @@ function sendInquiryNotificationEmail(inquiry) {
   const clientEmail = isValidEmail(inquiry.email) ? sanitizeEmailHeader(inquiry.email) : "";
   const clientPhone = safeDisplayValue(inquiry.phone, "Not provided");
   const inquiryType = safeDisplayValue(inquiry.inquiryType, "General inquiry");
+  const inquirySubject = safeDisplayValue(inquiry.subject, inquiryType + " Inquiry");
   const inquiryMessage = safeDisplayValue(inquiry.message, "(No message provided)");
   const submissionId = safeDisplayValue(inquiry.submissionId, "Recorded");
   const dateTime = safeDisplayValue(inquiry.dateTime, formatDateTime(new Date()));
@@ -530,7 +536,12 @@ function sendInquiryNotificationEmail(inquiry) {
     "",
     "INQUIRY DETAILS",
     "Service: " + inquiryType,
+    "Subject: " + inquirySubject,
     "Message: " + inquiryMessage,
+    "",
+    "SUBMISSION REFERENCE",
+    "Submission ID: " + submissionId,
+    "Date & Time: " + dateTime,
     "",
     "RESPONSE",
     "You can reply directly to this email to contact the client.",
@@ -543,6 +554,7 @@ function sendInquiryNotificationEmail(inquiry) {
   const escEmail = escapeHtml(clientEmail || "Not provided");
   const escPhone = escapeHtml(clientPhone);
   const escType = escapeHtml(inquiryType);
+  const escSubject = escapeHtml(inquirySubject);
   const escMessageHtml = escapeHtml(inquiryMessage).replace(/\n/g, "<br>");
   const escSubmissionId = escapeHtml(submissionId);
   const escDateTime = escapeHtml(dateTime);
@@ -583,6 +595,7 @@ function sendInquiryNotificationEmail(inquiry) {
     '              <p style="margin:0 0 10px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#6d28d9;font-weight:700;">INQUIRY DETAILS</p>',
     '              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#faf9fc;border:1px solid #ece9f5;border-radius:10px;margin-bottom:22px;">',
     '                <tr><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:13px;color:#71717a;width:96px;font-weight:600;">Service</td><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:14px;color:#18181b;font-weight:600;">' + escType + '</td></tr>',
+    '                <tr><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:13px;color:#71717a;font-weight:600;">Subject</td><td style="padding:12px 16px;border-bottom:1px solid #ece9f5;font-size:14px;color:#18181b;">' + escSubject + '</td></tr>',
     '                <tr><td style="padding:14px 16px;font-size:13px;color:#71717a;vertical-align:top;font-weight:600;">Message</td><td style="padding:14px 16px;font-size:14px;line-height:1.65;color:#27272a;">' + escMessageHtml + '</td></tr>',
     '              </table>',
     '              <p style="margin:0 0 8px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#6d28d9;font-weight:700;">RESPONSE</p>',

@@ -64,10 +64,22 @@ Sign in to Google using **`draque.67907@gmail.com`** (the Google account that ow
 
 ---
 
-## Step 6: Connect to Portfolio Backend
+## Step 6: Connect to Vercel & Local Backend
 
-Set **`GOOGLE_APPS_SCRIPT_URL`** in your server environment variables / hosting secrets (never prefixed with `VITE_`):
+Add these server-side environment variables (never prefixed with `VITE_`):
+
+- **Vercel**: Project Settings → Environment Variables → enable for **Production** (and Preview/Development as needed), then **redeploy** so the serverless `/api/contact` route receives the updated values.
 
 ```env
+# Required for Google Apps Script backend (must end in /exec)
 GOOGLE_APPS_SCRIPT_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
+
+# Optional: send notification emails via Resend instead of Apps Script MailApp
+# When both RESEND_API_KEY and RESEND_FROM_EMAIL are set, Apps Script skips MailApp automatically
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=
+CONTACT_RECIPIENT_EMAIL=draque.67907@gmail.com
 ```
+
+> **Note**: If you previously deployed `Code.gs` before `"Graphic design"` and `skipEmail` were added, republish a **New version** under **Deploy → Manage deployments**. The Vercel API also automatically bridges `"Graphic design"` safely to `"Other"` if an older deployment has not yet been updated.
+

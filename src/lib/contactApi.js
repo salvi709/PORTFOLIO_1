@@ -4,9 +4,9 @@
  * All backend and storage details remain strictly private on the server.
  */
 
-const ENDPOINT_URL = "/api/inquiry";
+const ENDPOINT_URL = "/api/contact";
 
-async function postToEndpoint(payload, timeoutMs = 18000) {
+async function postToEndpoint(payload, timeoutMs = 22000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 

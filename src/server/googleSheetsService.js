@@ -44,9 +44,30 @@ function stripQuotes(val) {
   return s;
 }
 
+function tryDecodeBase64Utf8(raw) {
+  const cleaned = stripQuotes(raw).replace(/\s+/g, "");
+  if (cleaned.length < 32 || !/^[A-Za-z0-9+/=_-]+$/.test(cleaned)) {
+    return null;
+  }
+  try {
+    const normalized = cleaned.replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = Buffer.from(normalized, "base64").toString("utf8").trim();
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
+
 function normalizePrivateKey(rawKey) {
   if (!rawKey) return "";
-  let key = stripQuotes(rawKey).replace(/\\n/g, "\n").replace(/\r\n?/g, "\n").trim();
+  let key = stripQuotes(rawKey).replace(/\\+n/g, "\n").replace(/\r\n?/g, "\n").trim();
+
+  if (!key.includes("BEGIN PRIVATE KEY") && !key.includes("BEGIN RSA PRIVATE KEY")) {
+    const decoded = tryDecodeBase64Utf8(key);
+    if (decoded && (decoded.includes("BEGIN PRIVATE KEY") || decoded.includes("BEGIN RSA PRIVATE KEY"))) {
+      key = decoded.replace(/\\+n/g, "\n").replace(/\r\n?/g, "\n").trim();
+    }
+  }
 
   // If pasted into a single-line secret input where newlines turned into spaces, reconstruct valid 64-char PEM lines
   const match = key.match(
@@ -79,33 +100,139 @@ export function extractSpreadsheetId(rawValue) {
   return null;
 }
 
-export function getServiceAccountConfig(env = process.env) {
-  const spreadsheetId = extractSpreadsheetId(env.GOOGLE_SHEETS_SPREADSHEET_ID);
-  const tabName = stripQuotes(env.GOOGLE_SHEETS_TAB_NAME || "Sheet1") || "Sheet1";
-
-  let clientEmail = stripQuotes(env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
-  let privateKey = normalizePrivateKey(env.GOOGLE_PRIVATE_KEY);
-
-  // Support pasting the full downloaded JSON key into GOOGLE_SERVICE_ACCOUNT_JSON, GOOGLE_PRIVATE_KEY, or GOOGLE_SERVICE_ACCOUNT_EMAIL
+function resolveServiceAccountJson(env) {
   for (const candidate of [
     env.GOOGLE_SERVICE_ACCOUNT_JSON,
+    env.GOOGLE_CREDENTIALS_JSON,
     env.GOOGLE_PRIVATE_KEY,
     env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
   ]) {
     if (!candidate) continue;
-    const raw = String(candidate).trim();
-    if (!raw.startsWith("{")) continue;
+    let raw = stripQuotes(candidate);
+    if (!raw.startsWith("{")) {
+      const decoded = tryDecodeBase64Utf8(raw);
+      if (decoded && decoded.startsWith("{")) {
+        raw = decoded;
+      } else {
+        continue;
+      }
+    }
     try {
       const parsed = JSON.parse(raw);
       if (parsed?.client_email && parsed?.private_key) {
-        clientEmail = stripQuotes(parsed.client_email);
-        privateKey = normalizePrivateKey(parsed.private_key);
-        break;
+        return {
+          clientEmail: stripQuotes(parsed.client_email),
+          privateKey: normalizePrivateKey(parsed.private_key),
+        };
       }
     } catch {
       // Ignore non-JSON strings
     }
   }
+  return null;
+}
+
+function getAppsScriptUrlInfo(env = process.env) {
+  const raw = stripQuotes(env.GOOGLE_APPS_SCRIPT_URL);
+  if (!raw) {
+    return { url: null, reason: "missing_apps_script_url" };
+  }
+  if (PLACEHOLDER_REGEX.test(raw)) {
+    return { url: null, reason: "placeholder_apps_script_url" };
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") {
+      return { url: null, reason: "invalid_apps_script_protocol" };
+    }
+    if (
+      parsed.hostname !== "script.google.com" &&
+      parsed.hostname !== "script.googleusercontent.com"
+    ) {
+      return { url: null, reason: "invalid_apps_script_host" };
+    }
+    if (parsed.pathname.endsWith("/dev")) {
+      return { url: null, reason: "apps_script_dev_url_not_allowed" };
+    }
+    if (
+      parsed.hostname === "script.google.com" &&
+      !/\/exec\/?$/.test(parsed.pathname)
+    ) {
+      return { url: null, reason: "apps_script_url_must_end_in_exec" };
+    }
+    return { url: parsed.toString(), reason: "ok" };
+  } catch {
+    return { url: null, reason: "invalid_apps_script_url" };
+  }
+}
+
+export function getGoogleSheetsConfigDiagnostics(env = process.env) {
+  const rawSpreadsheetId =
+    env.GOOGLE_SHEETS_SPREADSHEET_ID || env.GOOGLE_SPREADSHEET_ID || env.SPREADSHEET_ID;
+  const spreadsheetId = extractSpreadsheetId(rawSpreadsheetId);
+
+  const jsonCreds = resolveServiceAccountJson(env);
+  const clientEmail = jsonCreds?.clientEmail || stripQuotes(env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
+  const privateKey = jsonCreds?.privateKey || normalizePrivateKey(env.GOOGLE_PRIVATE_KEY);
+
+  const validServiceAccountEmail = Boolean(
+    clientEmail && /^[^\s@]+@[^\s@]+\.gserviceaccount\.com$/i.test(clientEmail)
+  );
+  const validPrivateKeyPem = Boolean(
+    privateKey &&
+      (privateKey.includes("BEGIN PRIVATE KEY") || privateKey.includes("BEGIN RSA PRIVATE KEY"))
+  );
+  const appsScriptInfo = getAppsScriptUrlInfo(env);
+  const hasAppsScriptUrl = Boolean(appsScriptInfo.url);
+  const serviceAccountReady = Boolean(
+    spreadsheetId && validServiceAccountEmail && validPrivateKeyPem
+  );
+
+  let reason = "ok";
+  if (serviceAccountReady || hasAppsScriptUrl) {
+    reason = "ok";
+  } else if (!spreadsheetId && appsScriptInfo.reason !== "missing_apps_script_url") {
+    reason = appsScriptInfo.reason;
+  } else if (!spreadsheetId) {
+    reason = rawSpreadsheetId ? "invalid_spreadsheet_id" : "missing_spreadsheet_id";
+  } else if (!clientEmail) {
+    reason = "missing_service_account_email";
+  } else if (!validServiceAccountEmail) {
+    reason = "invalid_service_account_email_domain";
+  } else if (!privateKey) {
+    reason = "missing_private_key";
+  } else if (!validPrivateKeyPem) {
+    reason = "invalid_private_key_pem";
+  }
+
+  return {
+    configured: Boolean(serviceAccountReady || hasAppsScriptUrl),
+    backend: serviceAccountReady
+      ? "google_sheets_api"
+      : hasAppsScriptUrl
+        ? "google_apps_script"
+        : "unconfigured",
+    hasSpreadsheetId: Boolean(spreadsheetId),
+    hasClientEmail: Boolean(clientEmail),
+    validServiceAccountEmail,
+    hasPrivateKey: Boolean(privateKey),
+    validPrivateKeyPem,
+    hasAppsScriptUrl,
+    hasLegacyUrl: hasAppsScriptUrl,
+    appsScriptUrlReason: appsScriptInfo.reason,
+    reason,
+  };
+}
+
+export function getServiceAccountConfig(env = process.env) {
+  const spreadsheetId = extractSpreadsheetId(
+    env.GOOGLE_SHEETS_SPREADSHEET_ID || env.GOOGLE_SPREADSHEET_ID || env.SPREADSHEET_ID
+  );
+  const tabName = stripQuotes(env.GOOGLE_SHEETS_TAB_NAME || "Sheet1") || "Sheet1";
+
+  const jsonCreds = resolveServiceAccountJson(env);
+  const clientEmail = jsonCreds?.clientEmail || stripQuotes(env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
+  const privateKey = jsonCreds?.privateKey || normalizePrivateKey(env.GOOGLE_PRIVATE_KEY);
 
   if (!spreadsheetId || !clientEmail || !privateKey) {
     return null;
@@ -129,28 +256,11 @@ export function getServiceAccountConfig(env = process.env) {
 }
 
 function getLegacyAppsScriptUrl(env = process.env) {
-  const raw = (env.GOOGLE_APPS_SCRIPT_URL || "").trim();
-  if (!raw || PLACEHOLDER_REGEX.test(raw)) {
-    return null;
-  }
-  try {
-    const parsed = new URL(raw);
-    if (
-      parsed.protocol === "https:" &&
-      (parsed.hostname === "script.google.com" ||
-        parsed.hostname === "script.googleusercontent.com") &&
-      !parsed.pathname.endsWith("/dev")
-    ) {
-      return parsed.toString();
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return getAppsScriptUrlInfo(env).url;
 }
 
 export function isGoogleSheetsConfigured(env = process.env) {
-  return Boolean(getServiceAccountConfig(env) || getLegacyAppsScriptUrl(env));
+  return Boolean(getServiceAccountConfig(env) || getAppsScriptUrlInfo(env).url);
 }
 
 function base64UrlEncode(input) {
@@ -339,44 +449,82 @@ export async function appendRowViaSheetsApi(
   };
 }
 
-async function saveViaLegacyAppsScript(appsScriptUrl, record) {
-  const resp = await fetch(appsScriptUrl, {
+async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
+  const resp = await fetchImpl(appsScriptUrl, {
     method: "POST",
     redirect: "follow",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     signal: AbortSignal.timeout(15000),
-    body: JSON.stringify({
-      action: "submit",
-      fullName: record.fullName,
-      name: record.fullName,
-      email: record.email,
-      phone: record.phone || "",
-      inquiryType: record.inquiryType,
-      projectType: record.inquiryType,
-      subject: record.subject,
-      message: record.message,
-      aiValidation: record.aiValidation || { classification: "RELEVANT" },
-    }),
+    body: JSON.stringify(payload),
   });
 
-  if (!resp.ok) {
-    throw new Error(`Apps Script fallback returned HTTP ${resp.status}.`);
+  if (resp.url && resp.url.includes("accounts.google.com")) {
+    throw new Error("Apps Script redirected to Google Sign-In. Set Web App access to 'Anyone'.");
   }
 
-  if (resp.url && resp.url.includes("accounts.google.com")) {
-    throw new Error("Apps Script fallback redirected to Google Sign-In.");
+  if (!resp.ok) {
+    throw new Error(`Apps Script returned HTTP ${resp.status}.`);
   }
 
   const text = await resp.text();
+  const trimmed = text.trim();
+  if (trimmed.startsWith("<")) {
+    throw new Error("Apps Script returned HTML instead of JSON. Confirm the /exec URL and deployment permissions.");
+  }
+
   let json;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(trimmed);
   } catch {
-    throw new Error("Apps Script fallback returned non-JSON output.");
+    throw new Error("Apps Script returned invalid JSON output.");
+  }
+
+  return json;
+}
+
+async function saveViaAppsScript(appsScriptUrl, record, options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const derivedSubject =
+    record.subject || `New Portfolio Inquiry - ${record.inquiryType || "General inquiry"}`;
+
+  const basePayload = {
+    action: "submit",
+    fullName: record.fullName,
+    name: record.fullName,
+    email: record.email,
+    phone: record.phone || "",
+    inquiryType: record.inquiryType,
+    projectType: record.inquiryType,
+    subject: derivedSubject,
+    message: record.message,
+    skipEmail: Boolean(options.skipEmail),
+    aiValidation: record.aiValidation || { classification: "RELEVANT" },
+  };
+
+  let json = await postToAppsScript(appsScriptUrl, basePayload, fetchImpl);
+
+  // Compatibility bridge: if the user's already-deployed Code.gs doesn't yet list "Graphic design"
+  // in ALLOWED_INQUIRY_TYPES, retry once as "Other" with the category preserved in subject.
+  if (
+    !json?.ok &&
+    record.inquiryType === "Graphic design" &&
+    /invalid inquiry type/i.test(String(json?.error || ""))
+  ) {
+    console.warn("[sheets] Deployed Apps Script rejected 'Graphic design'; retrying as 'Other'. Update Code.gs to add 'Graphic design'.");
+    json = await postToAppsScript(
+      appsScriptUrl,
+      {
+        ...basePayload,
+        inquiryType: "Other",
+        projectType: "Other",
+        subject: "Graphic Design Inquiry",
+      },
+      fetchImpl
+    );
   }
 
   if (!json?.ok) {
-    throw new Error(json?.error || "Apps Script fallback rejected submission.");
+    throw new Error(json?.error || "Apps Script rejected submission.");
   }
 
   return {
@@ -385,8 +533,10 @@ async function saveViaLegacyAppsScript(appsScriptUrl, record) {
     submissionId: json.submissionId || record.submissionId,
     date: record.date,
     time: record.time,
+    dateTime: json.dateTime || `${record.date} ${record.time}`,
     status: json.status || record.status || "New",
     rowNumber: json.rowNumber || null,
+    emailSent: typeof json.emailSent === "boolean" ? json.emailSent : null,
   };
 }
 
@@ -413,14 +563,15 @@ export async function saveInquiryToGoogleSheets(record, options = {}) {
       submissionId: record.submissionId,
       date: record.date,
       time: record.time,
+      dateTime: `${record.date} ${record.time}`,
       status: record.status || "New",
+      emailSent: null,
     };
   }
 
-  // Legacy fallback only when Service Account credentials are not configured yet
-  const legacyUrl = getLegacyAppsScriptUrl(env);
-  if (legacyUrl) {
-    return saveViaLegacyAppsScript(legacyUrl, record);
+  const appsScriptUrl = getAppsScriptUrlInfo(env).url;
+  if (appsScriptUrl) {
+    return saveViaAppsScript(appsScriptUrl, record, options);
   }
 
   return {
