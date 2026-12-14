@@ -225,7 +225,11 @@ function readGeminiApiKey(env = process.env) {
   if (!raw) {
     return { key: "", reason: "MISSING_API_KEY" };
   }
-  if (/^(my_gemini_api_key|your_?gemini_?api_?key|your_?api_?key|paste_?.*|placeholder|replace_?.*)$/i.test(raw)) {
+  if (
+    /^(my_gemini_api_key|gemini_api_key|your_?gemini_?api_?key(_here)?|your_?api_?key(_here)?|paste_?.*|placeholder|replace_?.*)$/i.test(
+      raw
+    )
+  ) {
     return { key: "", reason: "PLACEHOLDER_API_KEY" };
   }
   return { key: raw, reason: null };

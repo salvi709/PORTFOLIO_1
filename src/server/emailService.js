@@ -50,6 +50,36 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+export function getResendConfigDiagnostics(env = process.env) {
+  const apiKey = stripQuotes(env.RESEND_API_KEY);
+  const fromEmail = stripQuotes(env.RESEND_FROM_EMAIL);
+  const recipientEmail =
+    stripQuotes(env.CONTACT_RECIPIENT_EMAIL) || profileConfig.email;
+
+  const hasApiKey = Boolean(apiKey);
+  const validApiKey = hasApiKey && !PLACEHOLDER_REGEX.test(apiKey);
+  const hasFromEmail = Boolean(fromEmail);
+  const validFromEmail = hasFromEmail && isValidFromAddress(fromEmail);
+  const hasValidRecipient = Boolean(recipientEmail && isValidEmailAddress(recipientEmail));
+
+  let reason = "ok";
+  if (!hasApiKey) reason = "missing_resend_api_key";
+  else if (!validApiKey) reason = "placeholder_resend_api_key";
+  else if (!hasFromEmail) reason = "missing_resend_from_email";
+  else if (!validFromEmail) reason = "invalid_resend_from_email";
+  else if (!hasValidRecipient) reason = "invalid_recipient_email";
+
+  return {
+    configured: Boolean(validApiKey && validFromEmail && hasValidRecipient),
+    hasApiKey,
+    validApiKey,
+    hasFromEmail,
+    validFromEmail,
+    hasValidRecipient,
+    reason,
+  };
+}
+
 export function getResendConfig(env = process.env) {
   const apiKey = stripQuotes(env.RESEND_API_KEY);
   const fromEmail = stripQuotes(env.RESEND_FROM_EMAIL);
@@ -219,12 +249,18 @@ export async function sendInquiryEmailViaResend(
         Authorization: `Bearer ${config.apiKey}`,
         "Content-Type": "application/json",
       },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(7000),
       body: JSON.stringify(payload),
     });
 
     if (!resp.ok) {
-      console.error(`[email] Resend returned HTTP ${resp.status}`);
+      const errJson = await resp.json().catch(() => null);
+      const safeErrName = String(errJson?.name || "")
+        .replace(/[^a-zA-Z0-9_.-]/g, "")
+        .slice(0, 48);
+      console.error(
+        `[email] Resend returned HTTP ${resp.status}${safeErrName ? ` (${safeErrName})` : ""}`
+      );
       return {
         configured: true,
         sent: false,

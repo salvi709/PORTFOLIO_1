@@ -1,6 +1,9 @@
 import crypto from "crypto";
 import { matchInquiryType } from "../config/inquiryTypes.js";
-import { isResendConfigured, sendInquiryEmailViaResend } from "./emailService.js";
+import {
+  getResendConfigDiagnostics,
+  sendInquiryEmailViaResend,
+} from "./emailService.js";
 import {
   improveInquiryWithGemini,
   validateInquiryWithGemini,
@@ -417,7 +420,11 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
   const fallbackSubmissionId = buildSubmissionId();
   const istNow = formatIstDateTime();
   const fallbackStatus = "New";
-  const resendEnabled = isResendConfigured(env);
+  const resendDiag = getResendConfigDiagnostics(env);
+  const resendEnabled = resendDiag.configured;
+  if (!resendEnabled && resendDiag.hasApiKey) {
+    console.warn(`[email] Resend skipped: reason=${resendDiag.reason}`);
+  }
 
   let persistence;
   try {

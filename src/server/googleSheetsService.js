@@ -454,7 +454,7 @@ async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
     method: "POST",
     redirect: "follow",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(9000),
     body: JSON.stringify(payload),
   });
 

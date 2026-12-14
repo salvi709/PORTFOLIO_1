@@ -35,13 +35,32 @@ async function postToEndpoint(
     }
 
     if (!res.ok) {
-      const err = new Error(parsed?.error || fallbackMessage);
+      let msg = parsed?.error;
+      if (!msg) {
+        console.warn(
+          `[contact-api] action=${payload?.action || "unknown"} status=${res.status} nonJsonResponse=true`
+        );
+        if (payload?.action === "improve" || payload?.action === "validate") {
+          msg =
+            res.status === 404
+              ? "The AI helper endpoint was not found on this deployment. Please redeploy the latest build."
+              : res.status === 504
+                ? "The AI helper timed out on the server. Please try again in a moment."
+                : fallbackMessage;
+        } else {
+          msg = fallbackMessage;
+        }
+      }
+      const err = new Error(msg);
       err.status = res.status;
       err.duplicate = Boolean(parsed?.duplicate);
       throw err;
     }
 
     if (!parsed || typeof parsed !== "object") {
+      console.warn(
+        `[contact-api] action=${payload?.action || "unknown"} status=${res.status} invalidJsonBody=true`
+      );
       throw new Error(fallbackMessage);
     }
 
