@@ -1,7 +1,8 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Briefcase,
   Check,
+  ChevronDown,
   Film,
   Globe,
   GraduationCap,
@@ -33,8 +34,13 @@ const CATEGORY_ICONS = {
 
 export default function ContactForm() {
   const root = useRef(null);
-  const categoryRefs = useRef([]);
+  const dropdownContainerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const optionRefs = useRef([]);
   useContentRefresh(root);
+
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeOptionIndex, setActiveOptionIndex] = useState(0);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -84,15 +90,93 @@ export default function ContactForm() {
     }
   };
 
+  const selectedCategoryIndex = INQUIRY_CATEGORIES.findIndex(
+    (category) => category.value === formData.inquiryType
+  );
+  const selectedCategory =
+    selectedCategoryIndex >= 0 ? INQUIRY_CATEGORIES[selectedCategoryIndex] : null;
+  const SelectedIcon = selectedCategory
+    ? CATEGORY_ICONS[selectedCategory.icon] || Layers
+    : Layers;
+
+  useEffect(() => {
+    if (!dropdownOpen) return undefined;
+
+    const handleOutsidePointer = (event) => {
+      if (
+        dropdownContainerRef.current &&
+        !dropdownContainerRef.current.contains(event.target)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointer);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+    };
+  }, [dropdownOpen]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const focusIdx = selectedCategoryIndex >= 0 ? selectedCategoryIndex : activeOptionIndex;
+    const timer = window.requestAnimationFrame(() => {
+      optionRefs.current[focusIdx]?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(timer);
+  }, [dropdownOpen]);
+
+  const openDropdownAt = (index) => {
+    if (isSubmitting) return;
+    const bounded = Math.max(0, Math.min(INQUIRY_CATEGORIES.length - 1, index));
+    setActiveOptionIndex(bounded);
+    setDropdownOpen(true);
+  };
+
+  const handleToggleDropdown = () => {
+    if (isSubmitting) return;
+    if (dropdownOpen) {
+      setDropdownOpen(false);
+      return;
+    }
+    openDropdownAt(selectedCategoryIndex >= 0 ? selectedCategoryIndex : 0);
+  };
+
   const handleSelectInquiryType = (value) => {
     if (isSubmitting) return;
     setFormData((prev) => ({ ...prev, inquiryType: value }));
+    setDropdownOpen(false);
     if (submitState.status === "error") {
       setSubmitState({ status: "idle", message: "", resultData: null });
     }
+    window.requestAnimationFrame(() => {
+      triggerRef.current?.focus({ preventScroll: true });
+    });
   };
 
-  const handleCategoryKeyDown = (e, index) => {
+  const handleTriggerKeyDown = (e) => {
+    if (isSubmitting) return;
+    if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (dropdownOpen && (e.key === "Enter" || e.key === " ")) {
+        setDropdownOpen(false);
+      } else {
+        openDropdownAt(selectedCategoryIndex >= 0 ? selectedCategoryIndex : 0);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      openDropdownAt(
+        selectedCategoryIndex >= 0
+          ? selectedCategoryIndex
+          : INQUIRY_CATEGORIES.length - 1
+      );
+    } else if (e.key === "Escape" && dropdownOpen) {
+      e.preventDefault();
+      setDropdownOpen(false);
+    }
+  };
+
+  const handleOptionKeyDown = (e, index) => {
     const total = INQUIRY_CATEGORIES.length;
     let nextIndex = null;
 
@@ -104,12 +188,20 @@ export default function ContactForm() {
       nextIndex = 0;
     } else if (e.key === "End") {
       nextIndex = total - 1;
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setDropdownOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+      return;
+    } else if (e.key === "Tab") {
+      setDropdownOpen(false);
+      return;
     }
 
     if (nextIndex !== null) {
       e.preventDefault();
-      handleSelectInquiryType(INQUIRY_CATEGORIES[nextIndex].value);
-      categoryRefs.current[nextIndex]?.focus();
+      setActiveOptionIndex(nextIndex);
+      optionRefs.current[nextIndex]?.focus({ preventScroll: true });
     }
   };
 
@@ -273,7 +365,8 @@ export default function ContactForm() {
         message: "Please select an inquiry type before submitting.",
         resultData: null,
       });
-      categoryRefs.current[0]?.focus();
+      setDropdownOpen(false);
+      triggerRef.current?.focus();
       return;
     }
 
@@ -365,6 +458,7 @@ export default function ContactForm() {
           message: "",
           website: "",
         });
+        setDropdownOpen(false);
         setAiState({
           status: "idle",
           feedback: "",
@@ -408,6 +502,7 @@ export default function ContactForm() {
       message: "",
       website: "",
     });
+    setDropdownOpen(false);
     setAiState({
       status: "idle",
       feedback: "",
@@ -554,52 +649,101 @@ export default function ContactForm() {
             </label>
           </div>
 
-          {/* Row 3: Redesigned Interactive Inquiry Type Selector */}
+          {/* Row 3: Theme-Matched Interactive Inquiry Type Dropdown */}
           <fieldset className="inquiry-type-fieldset" disabled={isSubmitting}>
             <legend className="inquiry-type-legend">
-              <span>What are we talking about? *</span>
-              <span className="inquiry-type-hint">Choose one</span>
+              <span id="inquiry-type-label">What are we talking about? *</span>
+              <span className="inquiry-type-hint">
+                {selectedCategory ? "Click to change" : "Choose one"}
+              </span>
             </legend>
             <div
-              className="inquiry-type-grid"
-              role="radiogroup"
-              aria-label="Inquiry type"
-              aria-required="true"
+              ref={dropdownContainerRef}
+              className={`inquiry-dropdown${dropdownOpen ? " is-open" : ""}`}
             >
-              {INQUIRY_CATEGORIES.map((category, index) => {
-                const Icon = CATEGORY_ICONS[category.icon] || Layers;
-                const isSelected = formData.inquiryType === category.value;
-                const tabIndex =
-                  isSelected || (!formData.inquiryType && index === 0) ? 0 : -1;
+              <button
+                ref={triggerRef}
+                type="button"
+                id="inquiry-type-trigger"
+                aria-labelledby="inquiry-type-label inquiry-type-trigger-text"
+                aria-haspopup="listbox"
+                aria-expanded={dropdownOpen}
+                aria-controls="inquiry-type-listbox"
+                onClick={handleToggleDropdown}
+                onKeyDown={handleTriggerKeyDown}
+                disabled={isSubmitting}
+                className={`inquiry-dropdown-trigger${selectedCategory ? " has-selection" : ""}${dropdownOpen ? " is-open" : ""}${submitState.status === "error" && !formData.inquiryType ? " has-error" : ""}`}
+              >
+                <span className="inquiry-dropdown-value">
+                  <span className="inquiry-type-icon" aria-hidden="true">
+                    <SelectedIcon size={17} strokeWidth={1.9} />
+                  </span>
+                  <span id="inquiry-type-trigger-text" className="inquiry-type-copy">
+                    <span
+                      className={`inquiry-type-title${!selectedCategory ? " is-placeholder" : ""}`}
+                    >
+                      {selectedCategory
+                        ? selectedCategory.label
+                        : "Select an inquiry topic"}
+                    </span>
+                    <span className="inquiry-type-desc">
+                      {selectedCategory
+                        ? selectedCategory.description
+                        : "Website, UI/UX, video, graphic design, freelance & more"}
+                    </span>
+                  </span>
+                </span>
+                <span className="inquiry-dropdown-chevron" aria-hidden="true">
+                  <ChevronDown size={16} strokeWidth={2.1} />
+                </span>
+              </button>
 
-                return (
-                  <button
-                    key={category.value}
-                    ref={(el) => {
-                      categoryRefs.current[index] = el;
-                    }}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    tabIndex={tabIndex}
-                    onClick={() => handleSelectInquiryType(category.value)}
-                    onKeyDown={(e) => handleCategoryKeyDown(e, index)}
-                    className={`inquiry-type-card${isSelected ? " selected" : ""}`}
-                    disabled={isSubmitting}
+              {dropdownOpen && (
+                <div className="inquiry-dropdown-menu">
+                  <div
+                    id="inquiry-type-listbox"
+                    className="inquiry-dropdown-grid"
+                    role="listbox"
+                    aria-labelledby="inquiry-type-label"
                   >
-                    <span className="inquiry-type-icon" aria-hidden="true">
-                      <Icon size={16} strokeWidth={1.85} />
-                    </span>
-                    <span className="inquiry-type-copy">
-                      <span className="inquiry-type-title">{category.label}</span>
-                      <span className="inquiry-type-desc">{category.description}</span>
-                    </span>
-                    <span className="inquiry-type-check" aria-hidden="true">
-                      {isSelected && <Check size={12} strokeWidth={2.75} />}
-                    </span>
-                  </button>
-                );
-              })}
+                    {INQUIRY_CATEGORIES.map((category, index) => {
+                      const Icon = CATEGORY_ICONS[category.icon] || Layers;
+                      const isSelected = formData.inquiryType === category.value;
+
+                      return (
+                        <button
+                          key={category.value}
+                          ref={(el) => {
+                            optionRefs.current[index] = el;
+                          }}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          tabIndex={activeOptionIndex === index ? 0 : -1}
+                          onClick={() => handleSelectInquiryType(category.value)}
+                          onKeyDown={(e) => handleOptionKeyDown(e, index)}
+                          onMouseEnter={() => setActiveOptionIndex(index)}
+                          className={`inquiry-type-card inquiry-dropdown-option${isSelected ? " selected" : ""}`}
+                          disabled={isSubmitting}
+                        >
+                          <span className="inquiry-type-icon" aria-hidden="true">
+                            <Icon size={16} strokeWidth={1.85} />
+                          </span>
+                          <span className="inquiry-type-copy">
+                            <span className="inquiry-type-title">{category.label}</span>
+                            <span className="inquiry-type-desc">
+                              {category.description}
+                            </span>
+                          </span>
+                          <span className="inquiry-type-check" aria-hidden="true">
+                            {isSelected && <Check size={12} strokeWidth={2.75} />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </fieldset>
 

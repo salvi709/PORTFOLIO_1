@@ -462,7 +462,14 @@ async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
   });
   
   const duration = Date.now() - startTime;
-  const finalUrl = new URL(resp.url);
+  let finalUrl = originalUrl;
+  if (resp.url) {
+    try {
+      finalUrl = new URL(resp.url, appsScriptUrl);
+    } catch {
+      finalUrl = originalUrl;
+    }
+  }
   
   const locationHeader = resp.headers.get("location");
   let locationInfo = null;
