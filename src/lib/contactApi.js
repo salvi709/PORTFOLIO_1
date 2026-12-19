@@ -9,10 +9,27 @@ const ENDPOINT_URL = "/api/contact";
 async function postToEndpoint(
   payload,
   timeoutMs = 22000,
-  fallbackMessage = "Something went wrong while submitting your inquiry. Please try again."
+  fallbackMessage = "Something went wrong while submitting your inquiry. Please try again.",
+  externalSignal = null
 ) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      const abortErr = new Error("Request cancelled.");
+      abortErr.name = "AbortError";
+      abortErr.cancelled = true;
+      throw abortErr;
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   try {
     const res = await fetch(ENDPOINT_URL, {
@@ -34,13 +51,18 @@ async function postToEndpoint(
       parsed = null;
     }
 
+    const isAiAction =
+      payload?.action === "improve" ||
+      payload?.action === "validate" ||
+      payload?.action === "generate_plan";
+
     if (!res.ok) {
       let msg = parsed?.error;
       if (!msg) {
         console.warn(
           `[contact-api] action=${payload?.action || "unknown"} status=${res.status} nonJsonResponse=true`
         );
-        if (payload?.action === "improve" || payload?.action === "validate") {
+        if (isAiAction) {
           msg =
             res.status === 404
               ? "The AI helper endpoint was not found on this deployment. Please redeploy the latest build."
@@ -53,6 +75,7 @@ async function postToEndpoint(
       }
       const err = new Error(msg);
       err.status = res.status;
+      err.aiStatus = parsed?.aiStatus;
       err.duplicate = Boolean(parsed?.duplicate);
       throw err;
     }
@@ -67,22 +90,53 @@ async function postToEndpoint(
     return parsed;
   } catch (err) {
     clearTimeout(timer);
+    if (externalSignal?.aborted && !timedOut) {
+      const abortErr = new Error("Request cancelled.");
+      abortErr.name = "AbortError";
+      abortErr.cancelled = true;
+      throw abortErr;
+    }
+    const isAiAction =
+      payload?.action === "improve" ||
+      payload?.action === "validate" ||
+      payload?.action === "generate_plan";
     if (err.name === "AbortError") {
       throw new Error(
-        payload?.action === "improve" || payload?.action === "validate"
+        isAiAction
           ? "The AI helper took too long to respond. Please try again in a moment or edit your message manually."
           : "Request timed out while submitting your inquiry. Please try again."
       );
     }
     if (err instanceof TypeError) {
       throw new Error(
-        payload?.action === "improve" || payload?.action === "validate"
+        isAiAction
           ? "Could not reach the AI helper right now. You can continue editing and submit your inquiry directly."
           : "Something went wrong while reaching the server. Please try again or reach out via Gmail or phone below."
       );
     }
     throw err;
+  } finally {
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
+}
+
+export async function generateServicePlan({
+  inquiryType,
+  message = "",
+  signal = null,
+}) {
+  return postToEndpoint(
+    {
+      action: "generate_plan",
+      inquiryType,
+      message: String(message || "").trim().slice(0, 600),
+    },
+    14000,
+    "Could not generate a tailored proposal right now. You can still continue with your inquiry.",
+    signal
+  );
 }
 
 export async function validateDescription({ message, inquiryType }) {
@@ -154,6 +208,7 @@ export async function submitInquiry({
   message,
   honeypot,
   aiValidation,
+  servicePlan,
 }) {
   return postToEndpoint({
     action: "submit",
@@ -164,5 +219,6 @@ export async function submitInquiry({
     message: message.trim(),
     website: honeypot || "",
     aiValidation,
+    ...(servicePlan ? { servicePlan } : {}),
   });
 }

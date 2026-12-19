@@ -15,10 +15,12 @@ import {
 import { INQUIRY_CATEGORIES } from "../../config/inquiryTypes";
 import useContentRefresh from "../../hooks/useContentRefresh";
 import {
+  generateServicePlan,
   validateDescription,
   improveDescription,
   submitInquiry,
 } from "../../lib/contactApi";
+import ServicePlanProposal from "./ServicePlanProposal";
 
 const CATEGORY_ICONS = {
   globe: Globe,
@@ -66,8 +68,127 @@ export default function ContactForm() {
     resultData: null,
   });
 
+  const [planState, setPlanState] = useState({
+    status: "idle", // 'idle' | 'loading' | 'ready' | 'error'
+    serviceType: "",
+    plan: null,
+    error: "",
+  });
+
+  const planCacheRef = useRef(new Map());
+  const planRequestIdRef = useRef(0);
+  const planAbortRef = useRef(null);
+  const planDebounceRef = useRef(null);
+  const messageRef = useRef("");
   const inFlightRef = useRef(false);
   const isSubmitting = submitState.status === "submitting";
+
+  useEffect(() => {
+    messageRef.current = formData.message;
+  }, [formData.message]);
+
+  useEffect(() => {
+    return () => {
+      if (planDebounceRef.current) clearTimeout(planDebounceRef.current);
+      if (planAbortRef.current) planAbortRef.current.abort();
+    };
+  }, []);
+
+  const cancelPendingPlan = () => {
+    if (planDebounceRef.current) {
+      clearTimeout(planDebounceRef.current);
+      planDebounceRef.current = null;
+    }
+    if (planAbortRef.current) {
+      planAbortRef.current.abort();
+      planAbortRef.current = null;
+    }
+  };
+
+  const requestServicePlan = (serviceType, { forceRefresh = false } = {}) => {
+    if (!serviceType) {
+      cancelPendingPlan();
+      setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
+      return;
+    }
+
+    cancelPendingPlan();
+
+    if (!forceRefresh && planCacheRef.current.has(serviceType)) {
+      setPlanState({
+        status: "ready",
+        serviceType,
+        plan: planCacheRef.current.get(serviceType),
+        error: "",
+      });
+      return;
+    }
+
+    const requestId = ++planRequestIdRef.current;
+    setPlanState({ status: "loading", serviceType, plan: null, error: "" });
+
+    planDebounceRef.current = setTimeout(async () => {
+      planDebounceRef.current = null;
+      const controller = new AbortController();
+      planAbortRef.current = controller;
+
+      try {
+        const res = await generateServicePlan({
+          inquiryType: serviceType,
+          message: messageRef.current,
+          signal: controller.signal,
+        });
+
+        if (planRequestIdRef.current !== requestId) return;
+
+        if (res?.ok && res.plan) {
+          planCacheRef.current.set(serviceType, res.plan);
+          setPlanState({
+            status: "ready",
+            serviceType,
+            plan: res.plan,
+            error: "",
+          });
+        } else {
+          setPlanState({
+            status: "error",
+            serviceType,
+            plan: null,
+            error:
+              res?.error ||
+              "A tailored proposal couldn't be drafted right now. You can continue with your inquiry below.",
+          });
+        }
+      } catch (err) {
+        if (err?.cancelled || planRequestIdRef.current !== requestId) return;
+        setPlanState({
+          status: "error",
+          serviceType,
+          plan: null,
+          error:
+            err?.message ||
+            "A tailored proposal couldn't be drafted right now. You can continue with your inquiry below.",
+        });
+      } finally {
+        if (planAbortRef.current === controller) {
+          planAbortRef.current = null;
+        }
+      }
+    }, forceRefresh ? 0 : 280);
+  };
+
+  const handleUpdateServicePlan = (updatedPlan) => {
+    if (!updatedPlan) return;
+    if (planState.serviceType) {
+      planCacheRef.current.set(planState.serviceType, updatedPlan);
+    }
+    setPlanState((prev) => ({
+      ...prev,
+      status: "ready",
+      plan: updatedPlan,
+      error: "",
+    }));
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -144,10 +265,14 @@ export default function ContactForm() {
 
   const handleSelectInquiryType = (value) => {
     if (isSubmitting) return;
+    const isChangingService = value !== formData.inquiryType;
     setFormData((prev) => ({ ...prev, inquiryType: value }));
     setDropdownOpen(false);
     if (submitState.status === "error") {
       setSubmitState({ status: "idle", message: "", resultData: null });
+    }
+    if (isChangingService) {
+      requestServicePlan(value);
     }
     window.requestAnimationFrame(() => {
       triggerRef.current?.focus({ preventScroll: true });
@@ -433,6 +558,13 @@ export default function ContactForm() {
         };
       }
 
+      const attachedPlan =
+        planState.status === "ready" &&
+        planState.serviceType === inquiryType &&
+        planState.plan
+          ? planState.plan
+          : null;
+
       const response = await submitInquiry({
         name,
         email,
@@ -441,6 +573,7 @@ export default function ContactForm() {
         message,
         honeypot: formData.website,
         aiValidation: currentAiValidation,
+        servicePlan: attachedPlan,
       });
 
       if (response && response.ok) {
@@ -449,7 +582,12 @@ export default function ContactForm() {
           submittedName: name,
           submittedEmail: email,
           submittedInquiryType: response.inquiryType || inquiryType,
+          submittedPlanName:
+            response.attachedPlanName || attachedPlan?.planName || null,
         };
+        cancelPendingPlan();
+        planCacheRef.current.clear();
+        setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
         setFormData({
           name: "",
           email: "",
@@ -494,6 +632,9 @@ export default function ContactForm() {
   };
 
   const handleReset = () => {
+    cancelPendingPlan();
+    planCacheRef.current.clear();
+    setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
     setFormData({
       name: "",
       email: "",
@@ -561,6 +702,12 @@ export default function ContactForm() {
                   "General inquiry"}
               </strong>
             </span>
+            {submitState.resultData?.submittedPlanName && (
+              <span>
+                Proposal Attached:{" "}
+                <strong>{submitState.resultData.submittedPlanName}</strong>
+              </span>
+            )}
             <span>
               Status:{" "}
               <strong className="contact-meta-status">
@@ -746,6 +893,19 @@ export default function ContactForm() {
               )}
             </div>
           </fieldset>
+
+          {/* Dynamic AI-Generated Service Proposal / Subscription */}
+          <ServicePlanProposal
+            serviceLabel={selectedCategory?.label || formData.inquiryType}
+            status={planState.status}
+            plan={planState.plan}
+            errorMessage={planState.error}
+            disabled={isSubmitting}
+            onUpdatePlan={handleUpdateServicePlan}
+            onRegenerate={() =>
+              requestServicePlan(formData.inquiryType, { forceRefresh: true })
+            }
+          />
 
           {/* Row 4: Message */}
           <label htmlFor="contact-message">

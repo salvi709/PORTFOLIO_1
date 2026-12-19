@@ -1,0 +1,350 @@
+/* 3D orbital rings around the hero portrait — scoped to .portrait-orbit-layer */
+.portrait-orbit-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Intentionally NO z-index, transform, opacity, or filter here so each
+     .orbit-card participates directly in .editorial-hero's stacking context:
+     back items (z-index: 1) sit behind .portrait-composition (z-index: 2),
+     front items (z-index: 4) sit in front of it, below .hero-copy (z-index: 5). */
+}
+
+.orbit-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: center center;
+  border-radius: 13px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 30px rgba(17, 17, 17, 0.16),
+    0 2px 6px rgba(17, 17, 17, 0.08);
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.orbit-card[data-interactive="true"] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Smoked translucent editorial glass — harmonizes with light #f7f6f2 paper & B&W portrait */
+.orbit-card--music,
+.orbit-card--identity {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 28, 30, 0.78) 0%,
+    rgba(20, 20, 22, 0.68) 55%,
+    rgba(36, 36, 40, 0.76) 100%
+  );
+  color: #f7f6f2;
+  backdrop-filter: blur(11px) saturate(1.1);
+  -webkit-backdrop-filter: blur(11px) saturate(1.1);
+}
+
+/* Frosted silver-white glass for skill chips to balance tonal weight */
+.orbit-card--skill {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(238, 236, 231, 0.72) 55%,
+    rgba(252, 251, 248, 0.84) 100%
+  );
+  color: #141414;
+  border-color: rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(17, 17, 17, 0.08),
+    0 10px 24px rgba(17, 17, 17, 0.12),
+    0 1px 4px rgba(17, 17, 17, 0.06);
+  backdrop-filter: blur(10px) saturate(1.08);
+  -webkit-backdrop-filter: blur(10px) saturate(1.08);
+}
+
+/* Subtle specular sweep echoing curved chrome-glass panels */
+.orbit-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.04) 36%,
+    transparent 62%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  pointer-events: none;
+}
+
+/* Depth state switched only at hemisphere crossing (sin(theta) sign change) */
+.orbit-card[data-depth="back"] {
+  filter: blur(0.65px) saturate(0.88);
+}
+
+.orbit-card[data-depth="front"] {
+  filter: none;
+}
+
+.orbit-card[data-focused="true"] {
+  filter: none;
+  border-color: rgba(217, 70, 239, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 0 0 1px rgba(255, 60, 172, 0.28),
+    0 18px 38px rgba(17, 17, 17, 0.24);
+}
+
+/* --- Music / audio mood mini-player card --- */
+.orbit-card--music {
+  width: 158px;
+  padding: 9px 11px 10px;
+}
+
+.orbit-music-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.orbit-music-art {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(20, 20, 22, 0.65));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+
+.orbit-music-art svg {
+  width: 13px;
+  height: 13px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.orbit-music-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.orbit-music-kicker {
+  display: block;
+  font: 600 7.5px/1.2 var(--font-body);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(247, 246, 242, 0.58);
+}
+
+.orbit-music-title {
+  display: block;
+  font: 600 10.5px/1.25 var(--font-body);
+  color: #f7f6f2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.orbit-music-bar {
+  position: relative;
+  height: 2px;
+  margin-top: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.orbit-music-bar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ffffff 0%, #f0abfc 100%);
+}
+
+.orbit-music-bar b {
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1.5px rgba(255, 60, 172, 0.28);
+}
+
+/* --- Skill glass tile --- */
+.orbit-card--skill {
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.orbit-skill-index {
+  font: 600 8px/1 var(--font-body);
+  letter-spacing: 0.08em;
+  color: #7928ca;
+}
+
+.orbit-skill-label {
+  font: 600 10.5px/1.2 var(--font-body);
+  letter-spacing: 0.01em;
+  color: #141414;
+}
+
+/* --- Identity / statement plaque --- */
+.orbit-card--identity {
+  padding: 8px 13px;
+  white-space: nowrap;
+}
+
+.orbit-identity-kicker {
+  display: block;
+  font: 600 7px/1.2 var(--font-body);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(247, 246, 242, 0.56);
+  margin-bottom: 2px;
+}
+
+.orbit-identity-text {
+  display: block;
+  font: 400 15.5px/1 var(--font-display);
+  letter-spacing: 0.01em;
+  color: #f7f6f2;
+}
+
+.orbit-identity-text em {
+  font-style: italic;
+  background: var(--accent-gradient, linear-gradient(120deg, #ff3cac 0%, #d946ef 50%, #7928ca 100%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  padding-right: 0.06em;
+}
+
+/* Subtle elliptical track guide — hairline atmospheric cue around portrait */
+.orbit-ring-track {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  z-index: 1;
+}
+
+/* Tablet refinement */
+@media (min-width: 700px) and (max-width: 1050px) {
+  .orbit-card--music {
+    width: 132px;
+    padding: 7px 9px 8px;
+  }
+  .orbit-music-art {
+    width: 24px;
+    height: 24px;
+  }
+  .orbit-music-title {
+    font-size: 9.5px;
+  }
+  .orbit-card--skill {
+    padding: 6px 10px;
+  }
+  .orbit-skill-label {
+    font-size: 9.5px;
+  }
+  .orbit-card--identity {
+    padding: 6px 11px;
+  }
+  .orbit-identity-text {
+    font-size: 13.5px;
+  }
+}
+
+/* Mobile compact orbital scaling — contained safely inside .editorial-hero */
+@media (max-width: 699px) {
+  .orbit-card {
+    border-radius: 10px;
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+  }
+  .orbit-card[data-depth="back"] {
+    filter: none;
+  }
+  .orbit-card--music {
+    width: 106px;
+    padding: 5px 7px 6px;
+  }
+  .orbit-music-art {
+    width: 19px;
+    height: 19px;
+    border-radius: 4px;
+  }
+  .orbit-music-art svg {
+    width: 10px;
+    height: 10px;
+  }
+  .orbit-music-head {
+    gap: 5px;
+  }
+  .orbit-music-kicker {
+    font-size: 6px;
+  }
+  .orbit-music-title {
+    font-size: 8px;
+  }
+  .orbit-music-bar {
+    margin-top: 5px;
+  }
+  .orbit-card--skill {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .orbit-skill-index {
+    font-size: 6.5px;
+  }
+  .orbit-skill-label {
+    font-size: 8px;
+  }
+  .orbit-card--identity {
+    padding: 5px 8px;
+  }
+  .orbit-identity-kicker {
+    font-size: 5.5px;
+  }
+  .orbit-identity-text {
+    font-size: 11px;
+  }
+  .orbit-ring-track {
+    border-color: rgba(17, 17, 17, 0.06);
+  }
+}
+
+/* Reduced motion: calm static halo flanking portrait without active animation */
+@media (prefers-reduced-motion: reduce) {
+  .orbit-card[data-depth="back"] {
+    filter: none;
+  }
+  .orbit-ring-track {
+    display: none;
+  }
+}

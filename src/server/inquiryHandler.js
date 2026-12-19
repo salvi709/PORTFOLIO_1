@@ -5,7 +5,10 @@ import {
   sendInquiryEmailViaResend,
 } from "./emailService.js";
 import {
+  formatServicePlanForSubmission,
+  generateServicePlanWithGemini,
   improveInquiryWithGemini,
+  sanitizeServicePlan,
   validateInquiryWithGemini,
 } from "./geminiService.js";
 import {
@@ -317,6 +320,46 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
+  if (action === "generate_plan") {
+    const inquiryTypeCheck = resolveStrictInquiryType(
+      data.inquiryType || data.projectType
+    );
+    if (!inquiryTypeCheck.ok) {
+      return {
+        status: 400,
+        body: { ok: false, error: "Please select a valid service category." },
+      };
+    }
+
+    const message = decodeAndCleanInput(data.message).slice(0, 600);
+    const aiResult = await generateServicePlanWithGemini(
+      { inquiryType: inquiryTypeCheck.value, message },
+      { env, generateContent: options.geminiGenerateContent }
+    );
+
+    if (!aiResult.ok) {
+      return {
+        status: aiResult.httpStatus || 502,
+        body: {
+          ok: false,
+          aiAvailable: false,
+          aiStatus: aiResult.aiStatus,
+          error: aiResult.error,
+        },
+      };
+    }
+
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        aiAvailable: true,
+        aiStatus: "ok",
+        plan: aiResult.plan,
+      },
+    };
+  }
+
   if (action !== "submit") {
     return { status: 400, body: { ok: false, error: "Invalid inquiry action." } };
   }
@@ -400,10 +443,22 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
+  // Optionally attach sanitized service proposal directly into message so existing Sheets & Resend integrations receive it seamlessly
+  const validatedPlan =
+    data.servicePlan && typeof data.servicePlan === "object"
+      ? sanitizeServicePlan(data.servicePlan, rawInquiryType)
+      : null;
+  const formattedPlanBlock = validatedPlan
+    ? formatServicePlanForSubmission(validatedPlan, 1400)
+    : "";
+  const combinedMessage = formattedPlanBlock
+    ? `${rawMessage}\n\n${formattedPlanBlock}`.slice(0, 3000)
+    : rawMessage;
+
   // Duplicate payload check (blocks double-clicks / duplicate retries only after a successful save)
   const fingerprint = crypto
     .createHash("sha256")
-    .update(`${rawEmail}|${rawInquiryType.toLowerCase()}|${rawMessage.toLowerCase()}`)
+    .update(`${rawEmail}|${rawInquiryType.toLowerCase()}|${combinedMessage.toLowerCase()}`)
     .digest("hex");
 
   if (isDuplicateFingerprint(fingerprint)) {
@@ -439,7 +494,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         phone: rawPhone,
         inquiryType: rawInquiryType,
         subject: derivedSubject,
-        message: rawMessage,
+        message: combinedMessage,
         status: fallbackStatus,
         aiValidation: { classification: spamCheck.classification || "RELEVANT" },
       },
@@ -498,7 +553,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         phone: rawPhone || "Not provided",
         inquiryType: rawInquiryType,
         subject: derivedSubject,
-        message: rawMessage,
+        message: combinedMessage,
       },
       {
         env,
@@ -548,6 +603,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
       time: resTime,
       timestamp: finalDateTime,
       inquiryType: rawInquiryType,
+      ...(validatedPlan ? { attachedPlanName: validatedPlan.planName } : {}),
       submissionStatus: persistence.status || fallbackStatus,
     },
   };

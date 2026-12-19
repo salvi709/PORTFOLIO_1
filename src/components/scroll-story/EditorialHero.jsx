@@ -2,9 +2,10 @@ import React, { useEffect, useRef } from "react";
 import useScrubVideo from "../../hooks/useScrubVideo";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { media } from "../../data/media";
+import PortraitOrbit from "./PortraitOrbit";
 
 export default function EditorialHero({ videoController }) {
-  const video = useRef(null), section = useRef(null);
+  const video = useRef(null), section = useRef(null), portraitRef = useRef(null);
   const compact = useMediaQuery("(max-width: 699px)");
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const source = compact ? media.opening.mobileSrc : media.opening.src;
@@ -113,7 +114,7 @@ export default function EditorialHero({ videoController }) {
           <a className="text-link hero-link" href="#work">Selected work <span>↗</span></a>
         </div>
       </div>
-      <div className="portrait-composition">
+      <div ref={portraitRef} className="portrait-composition">
         <div className="hero-thought-chip" aria-hidden="true">
           <span className="thought-chip-dot" />
           <span>Dimaag mein 47 tabs khule hain.</span>
@@ -125,6 +126,7 @@ export default function EditorialHero({ videoController }) {
         </div>
         <span className="portrait-caption">A WORK IN PROGRESS, ALWAYS.</span>
       </div>
+      <PortraitOrbit heroRef={section} portraitRef={portraitRef} />
       <div className="hero-fragment fragment-code" aria-hidden="true">
         <div className="fragment-surface"><span className="fragment-label">01 / WEB DEVELOPMENT</span><code>const idea = curiosity;<br /><b>build</b>(somethingUseful);</code></div>
       </div>

@@ -1034,6 +1034,129 @@ async function runTests() {
     }
   });
 
+  // --- Part 6: Dynamic AI Service Subscription Generator ---
+  await test("generate_plan validates categories, sanitizes invented prices, rejects incomplete output, and includes plan in submitted inquiry", async () => {
+    const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
+    const { VERIFIED_PRICING_NOTICE } = await import("../src/server/geminiService.js");
+
+    // 1. Invalid service rejected with 400
+    const badCat = await processInquiryPayload(
+      { action: "generate_plan", inquiryType: "Crypto Mining" },
+      "127.0.0.50",
+      { env: { GEMINI_API_KEY: "test_key_plan" } }
+    );
+    if (badCat.status !== 400 || badCat.body.ok) {
+      throw new Error(`Expected 400 for invalid category, got ${JSON.stringify(badCat)}`);
+    }
+
+    // 2. Valid plan returned & any invented AI currency/price amounts stripped strictly
+    const generated = await processInquiryPayload(
+      { action: "generate_plan", inquiryType: "Website development", message: "Landing page for studio" },
+      "127.0.0.50",
+      {
+        env: { GEMINI_API_KEY: "test_key_plan" },
+        geminiGenerateContent: async () => ({
+          text: JSON.stringify({
+            planName: "Launchpad Web Build",
+            projectOverview: "Custom responsive website built for fast loading and clean storytelling.",
+            scopeOfWork: [
+              "Information architecture and responsive layout setup",
+              "Frontend engineering with smooth interactions",
+              "Contact form integration and deployment",
+              "SEO metadata setup for $500 extra",
+            ],
+            deliverables: [
+              "Deployed production website",
+              "Responsive desktop and mobile views",
+              "Handover documentation",
+            ],
+            recommendedTimeline: "2–4 weeks",
+            subscriptionStructure: "One-Time Project",
+            subscriptionRationale: "Best fit for a well-scoped launch website.",
+            pricing: "$2,500 flat fee",
+            additionalRecommendations: [
+              "Monthly maintenance plan",
+              "₹15,000 analytics bundle",
+            ],
+          }),
+        }),
+      }
+    );
+    if (
+      generated.status !== 200 ||
+      !generated.body.ok ||
+      generated.body.plan.pricing !== VERIFIED_PRICING_NOTICE ||
+      generated.body.plan.scopeOfWork.some((s) => s.includes("$500")) ||
+      generated.body.plan.additionalRecommendations.some((s) => s.includes("₹"))
+    ) {
+      throw new Error(`Price sanitization failed: ${JSON.stringify(generated)}`);
+    }
+
+    // 3. Incomplete schema rejected cleanly with 502
+    const badSchema = await processInquiryPayload(
+      { action: "generate_plan", inquiryType: "UI/UX design" },
+      "127.0.0.50",
+      {
+        env: { GEMINI_API_KEY: "test_key_plan" },
+        geminiGenerateContent: async () => ({
+          text: JSON.stringify({ planName: "Incomplete", scopeOfWork: [] }),
+        }),
+      }
+    );
+    if (badSchema.status !== 502 || badSchema.body.ok) {
+      throw new Error(`Expected 502 for incomplete plan schema, got ${JSON.stringify(badSchema)}`);
+    }
+
+    // 4. Submitting an inquiry with a customized servicePlan attaches it cleanly to Sheets AND Resend message body
+    let savedSheetBody = null;
+    let sentResendBody = null;
+    const submitRes = await processInquiryPayload(
+      {
+        action: "submit",
+        name: "Maya Kulkarni",
+        email: "maya.plan@example.com",
+        phone: "+91 9876543210",
+        inquiryType: "Website development",
+        message: "We are launching next month and loved the proposed roadmap.",
+        servicePlan: {
+          ...generated.body.plan,
+          planName: "Studio Launch Web Sprint",
+          customized: true,
+        },
+      },
+      "127.0.0.51",
+      {
+        env: {
+          GOOGLE_APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbTEST123456/exec",
+          RESEND_API_KEY: "re_test_key_plan",
+          RESEND_FROM_EMAIL: "Portfolio <noreply@example.com>",
+          CONTACT_RECIPIENT_EMAIL: "draque.67907@gmail.com",
+        },
+        fetchImpl: async (_url, init) => {
+          savedSheetBody = JSON.parse(init.body);
+          return new Response(
+            JSON.stringify({ ok: true, submissionId: "INQ-PLAN-001", status: "New" }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+        emailFetchImpl: async (_url, init) => {
+          sentResendBody = JSON.parse(init.body);
+          return new Response(JSON.stringify({ id: "em_plan_1" }), { status: 200 });
+        },
+      }
+    );
+    if (
+      submitRes.status !== 200 ||
+      !submitRes.body.ok ||
+      submitRes.body.attachedPlanName !== "Studio Launch Web Sprint" ||
+      !savedSheetBody?.message?.includes("Studio Launch Web Sprint") ||
+      !savedSheetBody?.message?.includes("SERVICE PROPOSAL (CUSTOMIZED)") ||
+      !sentResendBody?.text?.includes("Studio Launch Web Sprint")
+    ) {
+      throw new Error(`Service plan was not preserved across Sheets & Resend: ${JSON.stringify({ submitRes, savedSheetBody, sentResendBody })}`);
+    }
+  });
+
   console.log(`\n=== RESULTS: ${passed}/${total} TESTS PASSED ===`);
   if (passed !== total) {
     process.exit(1);
