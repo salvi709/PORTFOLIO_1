@@ -106,7 +106,7 @@ export async function validateDescription({ message, inquiryType }) {
         message: message.trim(),
         inquiryType: inquiryType || "General inquiry",
       },
-      12000,
+      14000,
       "Automated review is unavailable right now. You can still submit your inquiry directly."
     );
   } catch (err) {
@@ -135,7 +135,7 @@ export async function improveDescription({ message, inquiryType }) {
         message: message.trim(),
         inquiryType: inquiryType || "General inquiry",
       },
-      12000,
+      14000,
       "Could not generate a refinement right now. Please try again in a moment or edit your message manually."
     );
   } catch (err) {

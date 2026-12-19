@@ -891,7 +891,7 @@ async function runTests() {
     }
   });
 
-  await test("AI helper uses gemini-3.5-flash-lite, falls back to gemini-4-hydrogen on transient 503, and parses strict JSON schema", async () => {
+  await test("AI helper uses gemini-3.5-flash-lite, falls back to gemini-helium on transient 503, and parses strict JSON schema", async () => {
     const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
     const calledModels = [];
 
@@ -923,9 +923,9 @@ async function runTests() {
       val.body.aiAvailable !== true ||
       val.body.classification !== "RELEVANT" ||
       calledModels[0] !== "gemini-3.5-flash-lite" ||
-      calledModels[1] !== "gemini-4-hydrogen"
+      calledModels[1] !== "gemini-helium"
     ) {
-      throw new Error(`Expected 503 fallback to gemini-4-hydrogen, got models=${JSON.stringify(calledModels)} res=${JSON.stringify(val)}`);
+      throw new Error(`Expected 503 fallback to gemini-helium, got models=${JSON.stringify(calledModels)} res=${JSON.stringify(val)}`);
     }
 
     const imp = await processInquiryPayload(
@@ -934,36 +934,57 @@ async function runTests() {
       {
         env: { GEMINI_API_KEY: "test_secret_not_logged" },
         geminiGenerateContent: async () => ({
-          text: "I am looking for a React website with a quick turnaround. Please share your availability.",
+          text: '"I am looking for a React website with a quick turnaround. Please share your availability."',
         }),
       }
     );
-    if (imp.status !== 200 || !imp.body.ok || imp.body.aiStatus !== "ok" || !imp.body.improvedText.includes("React website")) {
-      throw new Error(`Expected successful AI rewrite, got ${JSON.stringify(imp)}`);
+    if (
+      imp.status !== 200 ||
+      !imp.body.ok ||
+      imp.body.aiStatus !== "ok" ||
+      !imp.body.improvedText.includes("React website") ||
+      imp.body.improvedText.startsWith('"')
+    ) {
+      throw new Error(`Expected successful quote-stripped AI rewrite, got ${JSON.stringify(imp)}`);
     }
   });
 
-  await test("AI helper returns accurate HTTP statuses for 429, 404, 403, timeout, and malformed JSON without leaking keys", async () => {
+  await test("AI helper returns accurate HTTP statuses for 429, 404, 403, 401, API_KEY_INVALID, timeout, and malformed JSON without retrying non-transient errors", async () => {
     const { processInquiryPayload } = await import("../src/server/inquiryHandler.js");
     const secret = "AIzaTEST_SECRET_VALUE_999";
 
     const cases = [
       {
         name: "429 rate limit",
-        err: Object.assign(new Error("RESOURCE_EXHAUSTED quota exceeded"), { status: 429 }),
+        err: Object.assign(new Error("RESOURCE_EXHAUSTED quota exceeded deadline"), { status: 429 }),
         expectedStatus: 429,
         expectedAiStatus: "rate_limited",
       },
       {
         name: "404 model unavailable",
         err: Object.assign(new Error("NOT_FOUND model not available"), { status: 404 }),
-        expectedStatus: 502,
+        expectedStatus: 404,
         expectedAiStatus: "error",
       },
       {
-        name: "403 invalid key",
+        name: "403 permission denied",
         err: Object.assign(new Error(`PERMISSION_DENIED for key ${secret}`), { status: 403 }),
-        expectedStatus: 502,
+        expectedStatus: 403,
+        expectedAiStatus: "error",
+      },
+      {
+        name: "401 unauthenticated",
+        err: Object.assign(new Error("UNAUTHENTICATED request"), { status: 401 }),
+        expectedStatus: 401,
+        expectedAiStatus: "error",
+      },
+      {
+        name: "400 invalid api key",
+        err: Object.assign(
+          new Error('{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'),
+          { status: 400 }
+        ),
+        expectedStatus: 401,
         expectedAiStatus: "error",
       },
       {
@@ -975,23 +996,28 @@ async function runTests() {
     ];
 
     for (const c of cases) {
+      let calls = 0;
       const res = await processInquiryPayload(
         { action: "improve", inquiryType: "UI/UX design", message: "need redesign" },
         "127.0.0.42",
         {
-          env: { GEMINI_API_KEY: secret, GEMINI_MODEL: "gemini-4-hydrogen" },
+          // Intentionally leave GEMINI_MODEL unset to prove non-transient errors do NOT trigger fallback retries
+          env: { GEMINI_API_KEY: secret },
           geminiGenerateContent: async () => {
+            calls++;
             throw c.err;
           },
         }
       );
+      const expectedCalls = c.expectedAiStatus === "timeout" ? 2 : 1;
       if (
         res.status !== c.expectedStatus ||
         res.body.ok !== false ||
         res.body.aiStatus !== c.expectedAiStatus ||
+        calls !== expectedCalls ||
         JSON.stringify(res.body).includes(secret)
       ) {
-        throw new Error(`Case ${c.name} failed: ${JSON.stringify(res)}`);
+        throw new Error(`Case ${c.name} failed (calls=${calls}): ${JSON.stringify(res)}`);
       }
     }
 
@@ -999,7 +1025,7 @@ async function runTests() {
       { action: "validate", inquiryType: "UI/UX design", message: "Testing malformed JSON output handling." },
       "127.0.0.42",
       {
-        env: { GEMINI_API_KEY: secret, GEMINI_MODEL: "gemini-4-hydrogen" },
+        env: { GEMINI_API_KEY: secret, GEMINI_MODEL: "gemini-helium" },
         geminiGenerateContent: async () => ({ text: "not valid json {{" }),
       }
     );

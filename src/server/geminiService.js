@@ -1,15 +1,15 @@
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
-export const TRANSIENT_FALLBACK_MODEL = "gemini-4-hydrogen";
+export const TRANSIENT_FALLBACK_MODEL = "gemini-helium";
 const ALLOWED_CLASSIFICATIONS = new Set([
   "RELEVANT",
   "NEEDS_CLARIFICATION",
   "SPAM_OR_IRRELEVANT",
 ]);
 
-const PRIMARY_TIMEOUT_MS = 4500;
-const FALLBACK_TIMEOUT_MS = 3800;
+const PRIMARY_TIMEOUT_MS = 5500;
+const FALLBACK_TIMEOUT_MS = 5000;
 const MAX_RETRY_ON_TRANSIENT_MODELS = 1;
 
 const PORTFOLIO_CLASSIFIER_SYSTEM_INSTRUCTION = `You are an inquiry classifier for Sarthak Salvi's portfolio.
@@ -49,11 +49,20 @@ function sanitizeModelName(raw) {
 }
 
 function getThinkingConfig(model) {
-  if (model === "gemini-4-hydrogen" || model === "gemini-4-neon" || model === "gemini-4-argon" || model === "gemini-4-carbon") {
-    return { thinkingLevel: ThinkingLevel.LOW };
-  }
-  if (model === "gemini-3.5-flash-lite") {
+  if (
+    model === "gemini-3.5-flash-lite" ||
+    model === "gemini-helium" ||
+    model === "gemini-4-helium"
+  ) {
     return { thinkingLevel: ThinkingLevel.MINIMAL };
+  }
+  if (
+    model === "gemini-4-hydrogen" ||
+    model === "gemini-4-neon" ||
+    model === "gemini-4-argon" ||
+    model === "gemini-4-carbon"
+  ) {
+    return { thinkingLevel: ThinkingLevel.LOW };
   }
   return undefined;
 }
@@ -64,7 +73,9 @@ function extractHttpStatus(err) {
     return direct;
   }
   const msg = String(err?.message || "");
-  const match = msg.match(/"code"\s*:\s*(\d{3})|\b(400|401|403|404|429|500|502|503|504)\b/);
+  const match = msg.match(
+    /"code"\s*:\s*(\d{3})|\b(400|401|403|404|429|500|502|503|504)\b/
+  );
   return match ? Number(match[1] || match[2]) : null;
 }
 
@@ -73,21 +84,7 @@ export function classifyGeminiError(err) {
   const msg = String(err?.message || "");
   const status = extractHttpStatus(err);
 
-  if (
-    name === "AbortError" ||
-    name === "TimeoutError" ||
-    /timed?\s*out|aborted|deadline/i.test(msg)
-  ) {
-    return {
-      aiStatus: "timeout",
-      httpStatus: 504,
-      code: "TIMEOUT",
-      retryable: false,
-      userMessage:
-        "The AI helper took too long to respond. Please try again in a moment or edit your message manually.",
-    };
-  }
-
+  // 1. Quota / rate-limit errors (never retry)
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) {
     return {
       aiStatus: "rate_limited",
@@ -99,21 +96,45 @@ export function classifyGeminiError(err) {
     };
   }
 
-  if (status === 401 || status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|invalid api key/i.test(msg)) {
+  // 2. Authentication & invalid API key errors (401, 403, or 400 API_KEY_INVALID; never retry)
+  if (status === 401 || /UNAUTHENTICATED/i.test(msg)) {
     return {
       aiStatus: "error",
-      httpStatus: 502,
-      code: status === 403 ? "PERMISSION_DENIED" : "API_KEY_INVALID",
+      httpStatus: 401,
+      code: "UNAUTHENTICATED",
       retryable: false,
       userMessage:
-        "The AI helper is temporarily unavailable due to a configuration issue. You can still submit your inquiry directly.",
+        "The AI helper authentication failed on this server. You can still submit your inquiry directly.",
     };
   }
 
+  if (status === 403 || /PERMISSION_DENIED/i.test(msg)) {
+    return {
+      aiStatus: "error",
+      httpStatus: 403,
+      code: "PERMISSION_DENIED",
+      retryable: false,
+      userMessage:
+        "The AI helper does not have permission to access the configured model. You can still submit your inquiry directly.",
+    };
+  }
+
+  if (/API_KEY_INVALID|API key not valid|invalid api key/i.test(msg)) {
+    return {
+      aiStatus: "error",
+      httpStatus: 401,
+      code: "API_KEY_INVALID",
+      retryable: false,
+      userMessage:
+        "The AI helper API key is invalid or misconfigured on this server. You can still submit your inquiry directly.",
+    };
+  }
+
+  // 3. Invalid or inaccessible model errors (404; never retry)
   if (status === 404 || /NOT_FOUND|no longer available|not found/i.test(msg)) {
     return {
       aiStatus: "error",
-      httpStatus: 502,
+      httpStatus: 404,
       code: "MODEL_NOT_FOUND",
       retryable: false,
       userMessage:
@@ -121,6 +142,25 @@ export function classifyGeminiError(err) {
     };
   }
 
+  // 4. Genuine timeouts / upstream deadline exceeded (504)
+  if (
+    status === 504 ||
+    name === "AbortError" ||
+    name === "TimeoutError" ||
+    name === "APIConnectionTimeoutError" ||
+    /DEADLINE_EXCEEDED|timed?\s*out|operation was aborted|timeout error/i.test(msg)
+  ) {
+    return {
+      aiStatus: "timeout",
+      httpStatus: 504,
+      code: "TIMEOUT",
+      retryable: false,
+      userMessage:
+        "The AI helper took too long to respond. Please try again in a moment or edit your message manually.",
+    };
+  }
+
+  // 5. Transient upstream overload (503)
   if (status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(msg)) {
     return {
       aiStatus: "error",
@@ -132,9 +172,10 @@ export function classifyGeminiError(err) {
     };
   }
 
+  // 6. Invalid request / other upstream failures (do not misclassify as timeout)
   return {
     aiStatus: "error",
-    httpStatus: 502,
+    httpStatus: status === 400 ? 400 : 502,
     code: status ? `HTTP_${status}` : "UPSTREAM_ERROR",
     retryable: false,
     userMessage:
@@ -165,7 +206,7 @@ async function runWithModelFallback({
   const primaryModel = sanitizeModelName(configuredModel || DEFAULT_GEMINI_MODEL);
   const modelsToTry = [primaryModel];
 
-  // Only fall back to the fast non-paid lite model on transient 503 spikes when no custom model is pinned
+  // Only fall back to the verified fast lite alternative on transient 503/timeout when no custom model is pinned
   if (
     !configuredModel &&
     primaryModel !== TRANSIENT_FALLBACK_MODEL &&
@@ -183,12 +224,24 @@ async function runWithModelFallback({
       apiKey,
       httpOptions: {
         timeout: timeoutMs,
+        // Prevent the SDK's default 5x exponential retry loop from exhausting quota or exceeding Vercel's 15s limit
+        retryOptions: { attempts: 1 },
         headers: {
           "User-Agent": "aistudio-build",
         },
       },
     });
-    return client.models.generateContent(req);
+    const abortSignal =
+      typeof AbortSignal?.timeout === "function"
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
+    return client.models.generateContent({
+      ...req,
+      config: {
+        ...req.config,
+        ...(abortSignal ? { abortSignal } : {}),
+      },
+    });
   };
 
   let lastInfo = null;
@@ -384,7 +437,12 @@ export async function improveInquiryWithGemini(
     };
   }
 
-  const text = String(result.response?.text || "").trim();
+  const rawText = String(result.response?.text || "").trim();
+  const text =
+    (rawText.startsWith('"') && rawText.endsWith('"')) ||
+    (rawText.startsWith("\u201c") && rawText.endsWith("\u201d"))
+      ? rawText.slice(1, -1).trim()
+      : rawText;
   if (!text) {
     logAiEvent("improve", result.model, "error", "EMPTY_RESPONSE");
     return {
