@@ -280,9 +280,15 @@ export default function ServicesSection() {
                 className={`service-tumble-card ${isActive ? "service-tumble-card--active" : ""}`}
                 role="group"
                 aria-label={`Card ${s.num}: ${s.name}`}
-                tabIndex={0}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => {
                   if (activeCard < 3) {
+                    scrollToCard(activeCard + 1);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if ((e.key === "Enter" || e.key === " ") && activeCard < 3) {
+                    e.preventDefault();
                     scrollToCard(activeCard + 1);
                   }
                 }}

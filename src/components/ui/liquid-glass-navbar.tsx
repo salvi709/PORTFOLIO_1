@@ -344,7 +344,14 @@ function makeState() {
     blobsBuf: new Float32Array(24),
     syBuf: new Float32Array(6).fill(1),
     ripsBuf: new Float32Array(24),
-    glc: null as null | { gl: WebGLRenderingContext; u: Record<string, WebGLUniformLocation | null> },
+    glc: null as null | {
+      gl: WebGLRenderingContext
+      u: Record<string, WebGLUniformLocation | null>
+      program: WebGLProgram
+      buffer: WebGLBuffer | null
+      vs: WebGLShader
+      fs: WebGLShader
+    },
   }
 }
 
@@ -355,16 +362,29 @@ function initGL(canvas: HTMLCanvasElement) {
     const s = gl.createShader(type)!
     gl.shaderSource(s, src)
     gl.compileShader(s)
-    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      gl.deleteShader(s)
+      return null
+    }
+    return s
   }
   const vs = sh(gl.VERTEX_SHADER, VERT)
   const fs = sh(gl.FRAGMENT_SHADER, FRAG)
-  if (!vs || !fs) return null
+  if (!vs || !fs) {
+    if (vs) gl.deleteShader(vs)
+    if (fs) gl.deleteShader(fs)
+    return null
+  }
   const p = gl.createProgram()!
   gl.attachShader(p, vs)
   gl.attachShader(p, fs)
   gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    gl.deleteProgram(p)
+    gl.deleteShader(vs)
+    gl.deleteShader(fs)
+    return null
+  }
   gl.useProgram(p)
   const buf = gl.createBuffer()
   gl.bindBuffer(gl.ARRAY_BUFFER, buf)
@@ -374,7 +394,7 @@ function initGL(canvas: HTMLCanvasElement) {
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
   const u: Record<string, WebGLUniformLocation | null> = {}
   for (const n of ["uRes", "uDpr", "uTime", "uPill", "uBlob", "uSy", "uRip", "uMouse", "uDark", "uAmb", "uAccent"]) u[n] = gl.getUniformLocation(p, n)
-  return { gl, u }
+  return { gl, u, program: p, buffer: buf, vs, fs }
 }
 
 function supportsRefraction() {
@@ -629,6 +649,15 @@ export const LiquidNavbar = React.memo(function LiquidNavbar({
       document.removeEventListener("visibilitychange", vis)
       cancelAnimationFrame(s.raf)
       s.raf = 0
+      const glc = s.glc
+      s.glc = null
+      if (glc && !glc.gl.isContextLost()) {
+        if (glc.buffer) glc.gl.deleteBuffer(glc.buffer)
+        glc.gl.deleteProgram(glc.program)
+        glc.gl.deleteShader(glc.vs)
+        glc.gl.deleteShader(glc.fs)
+        glc.gl.getExtension("WEBGL_lose_context")?.loseContext()
+      }
     }
   }, [loop])
 
