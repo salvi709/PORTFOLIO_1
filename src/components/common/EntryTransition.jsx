@@ -3,7 +3,7 @@ import useMediaQuery from "../../hooks/useMediaQuery";
 
 const LiquidShader = lazy(() => import("../ui/liquid-shader"));
 
-export default function EntryTransition() {
+export default function EntryTransition({ onComplete }) {
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [visible, setVisible] = useState(true);
 
@@ -15,7 +15,12 @@ export default function EntryTransition() {
       window.scrollTo(0, 0);
     }
 
-    if (!visible || reduced) return;
+    if (reduced) {
+      onComplete?.();
+      return;
+    }
+
+    if (!visible) return;
 
     // Lock page scroll for the duration of the opening animation to ensure an unbroken 3.5s cinematic experience
     const originalHtmlOverflow = document.documentElement.style.overflow;
@@ -27,6 +32,7 @@ export default function EntryTransition() {
       document.documentElement.style.overflow = originalHtmlOverflow;
       document.body.style.overflow = originalBodyOverflow;
       setVisible(false);
+      onComplete?.();
     };
 
     // Full 3.5-second cinematic experience: 2.5s active display + 1.0s smooth dissolve
@@ -37,7 +43,7 @@ export default function EntryTransition() {
       document.documentElement.style.overflow = originalHtmlOverflow;
       document.body.style.overflow = originalBodyOverflow;
     };
-  }, [visible, reduced]);
+  }, [visible, reduced, onComplete]);
 
   if (!visible || reduced) return null;
 

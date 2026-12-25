@@ -22,14 +22,18 @@ import Footer from "./components/footer/Footer";
 import useWheelSensitivity from "./hooks/useWheelSensitivity";
 import useTypographyScrollReveal from "./hooks/useTypographyScrollReveal";
 import EntryTransition from "./components/common/EntryTransition";
+import CinematicIntro from "./components/common/CinematicIntro";
 
 export default function App() {
+  const [loaderDone, setLoaderDone] = React.useState(false);
+  const handleLoaderComplete = React.useCallback(() => setLoaderDone(true), []);
   useWheelSensitivity();
   useTypographyScrollReveal();
   return (
     <CursorProvider>
       <div id="bg-underlay" className="bg-underlay" aria-hidden="true" />
-      <EntryTransition />
+      <EntryTransition onComplete={handleLoaderComplete} />
+      <CinematicIntro loaderDone={loaderDone} />
       <a className="skip-link" href="#work">
         Skip introduction, view work
       </a>

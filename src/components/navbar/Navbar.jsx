@@ -4,7 +4,6 @@ import {
   Home,
   Hammer,
   Scissors,
-  Layers,
   Briefcase,
   Sparkles,
   User,
@@ -13,8 +12,6 @@ import {
   Search,
   HelpCircle,
   Mail,
-  ChevronDown,
-  Menu,
   X,
 } from "lucide-react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -27,22 +24,21 @@ import {
   PHASE_CUTOFFS,
 } from "../scroll-story/heroMotion";
 
-// IDs that live inside the "More" dropdown
-const MORE_GROUP_IDS = ["about", "skills", "github", "exploring", "questions", "contact"];
-const TRACKED_SECTION_IDS = ["contact", "questions", "exploring", "github", "skills", "about", "services", "work", "merge", "create", "build"];
+// IDs that live outside the 5 permanent primary navbar items
+const SECONDARY_GROUP_IDS = ["about", "skills", "github", "exploring", "questions", "contact"];
+const TRACKED_SECTION_IDS = ["contact", "questions", "exploring", "github", "skills", "about", "services", "work", "create", "build"];
 
-// ─── Primary nav items (Work MUST appear before Services) ─────────────────────
+// ─── Five permanent primary nav items ────────────────────────────────────────
 const PRIMARY_LINKS = [
-  { id: "hero",     label: "Home",          icon: <Home      size={15} strokeWidth={1.8} />, fx: "glow" },
-  { id: "build",    label: "I BUILD",       icon: <Hammer    size={15} strokeWidth={1.8} />, fx: "pop"  },
-  { id: "create",   label: "I CREATE",      icon: <Scissors  size={15} strokeWidth={1.8} />, fx: "wave" },
-  { id: "merge",    label: "Build × Create",icon: <Layers    size={15} strokeWidth={1.8} />, fx: "glow" },
-  { id: "work",     label: "Work",          icon: <Briefcase size={15} strokeWidth={1.8} />, fx: "pop"  },
-  { id: "services", label: "Services",      icon: <Sparkles  size={15} strokeWidth={1.8} />, fx: "glow" },
+  { id: "hero",     label: "Home",     icon: <Home      size={15} strokeWidth={1.8} />, fx: "glow" },
+  { id: "build",    label: "I BUILD",  icon: <Hammer    size={15} strokeWidth={1.8} />, fx: "pop"  },
+  { id: "create",   label: "I CREATE", icon: <Scissors  size={15} strokeWidth={1.8} />, fx: "wave" },
+  { id: "work",     label: "Work",     icon: <Briefcase size={15} strokeWidth={1.8} />, fx: "pop"  },
+  { id: "services", label: "Services", icon: <Sparkles  size={15} strokeWidth={1.8} />, fx: "glow" },
 ];
 
-// ─── More dropdown items ─────────────────────────────────────────────────────
-const MORE_LINKS = [
+// ─── Additional existing portfolio sections ──────────────────────────────────
+const SECONDARY_LINKS = [
   { id: "about",     label: "Behind the Scene", icon: User       },
   { id: "skills",    label: "Toolkit",          icon: Wrench     },
   { id: "github",    label: "GitHub",           icon: GitBranch  },
@@ -51,7 +47,7 @@ const MORE_LINKS = [
   { id: "contact",   label: "Contact",          icon: Mail, suffix: "↗" },
 ];
 
-const ALL_NAV_LINKS = [...PRIMARY_LINKS, ...MORE_LINKS];
+const ALL_NAV_LINKS = [...PRIMARY_LINKS, ...SECONDARY_LINKS];
 
 // ─── Component ───────────────────────────────────────────────────────────────
 export default function Navbar() {
@@ -67,6 +63,8 @@ export default function Navbar() {
   const pillRowRef = useRef(null);
   const mobileBarRef = useRef(null);
   const moreRef = useRef(null);
+  const menuBtnRef = useRef(null);
+  const dropdownItemRefs = useRef([]);
   const navLockRef = useRef(false);
   const navTimeoutRef = useRef(null);
   const frameRef = useRef(0);
@@ -149,7 +147,6 @@ export default function Navbar() {
           current = "services";
         } else if (!storyTrigger) {
           if (getTop("work") <= threshold) current = "work";
-          else if (getTop("merge") <= threshold) current = "merge";
           else if (getTop("create") <= threshold) current = "create";
           else if (getTop("build") <= threshold) current = "build";
           else current = "hero";
@@ -158,8 +155,6 @@ export default function Navbar() {
           const time = elapsed - HERO_OFFSET;
           if (time >= PHASE_CUTOFFS.galleryStart) {
             current = "work";
-          } else if (time >= PHASE_CUTOFFS.mergeStart) {
-            current = "merge";
           } else if (time >= PHASE_CUTOFFS.createStart) {
             current = "create";
           } else if (time >= PHASE_CUTOFFS.buildStart) {
@@ -208,15 +203,29 @@ export default function Navbar() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") {
-        setMoreOpen(false);
+        if (moreOpen) {
+          setMoreOpen(false);
+          menuBtnRef.current?.focus();
+        }
         setMobileMenuOpen(false);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [moreOpen]);
 
-  // ── Close More dropdown on outside click ─────────────────────────────────
+  // ── Focus active item when desktop hamburger dropdown opens ──────────────
+  useEffect(() => {
+    if (!moreOpen) return;
+    const raf = requestAnimationFrame(() => {
+      const idx = ALL_NAV_LINKS.findIndex((l) => l.id === activeIdRef.current);
+      const target = dropdownItemRefs.current[idx >= 0 ? idx : 0];
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [moreOpen]);
+
+  // ── Close desktop dropdown on outside click ──────────────────────────────
   useEffect(() => {
     if (!moreOpen) return;
     const onMouseDown = (e) => {
@@ -262,7 +271,7 @@ export default function Navbar() {
 
     // ScrollStory phases when cinematic is active (desktop >= 1025px)
     if (storyTrigger) {
-      if (id === "build" || id === "create" || id === "merge") {
+      if (id === "build" || id === "create") {
         const timeOffset = PHASE_TIMES[id];
         if (timeOffset !== undefined) {
           const frac = (HERO_OFFSET + timeOffset) / STORY_DURATION;
@@ -329,13 +338,35 @@ export default function Navbar() {
     [handleNavigate]
   );
 
-  // Active index for LiquidNavbar (−1 → no bubble on primary items when in More group)
-  const activeIndex = MORE_GROUP_IDS.includes(activeId)
+  // Active index for LiquidNavbar (−1 → no bubble on primary items when in a non-primary section)
+  const isSecondaryActive = SECONDARY_GROUP_IDS.includes(activeId);
+  const activeIndex = isSecondaryActive
     ? -1
     : Math.max(0, PRIMARY_LINKS.findIndex((l) => l.id === activeId));
 
-  const isMoreActive = MORE_GROUP_IDS.includes(activeId);
   const activeItemMeta = ALL_NAV_LINKS.find((l) => l.id === activeId) || PRIMARY_LINKS[0];
+  const secondaryActiveMeta = isSecondaryActive
+    ? SECONDARY_LINKS.find((l) => l.id === activeId) || null
+    : null;
+
+  const handleDropdownKeyDown = useCallback((e) => {
+    const items = dropdownItemRefs.current.filter(Boolean);
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(currentIndex + 1) % items.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(currentIndex - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  }, []);
 
   const wrapperStyle = useMemo(() => ({ "--accent-mix": accentMix }), [accentMix]);
 
@@ -346,7 +377,7 @@ export default function Navbar() {
       {/* ── Desktop & Large Tablet Navbar (> 820px) ── */}
       {!isMobile ? (
         <div ref={pillRowRef} className="nav-pill-row" style={wrapperStyle}>
-          {/* Main LiquidNavbar pill */}
+          {/* Main LiquidNavbar pill (5 permanent primary items) */}
           <LiquidNavbar
             items={navItems}
             active={activeIndex}
@@ -356,41 +387,98 @@ export default function Navbar() {
             sound={false}
           />
 
-          {/* More button + dropdown */}
+          {/* Dynamic current-section pill (shown ONLY when viewing a non-primary section) */}
+          {secondaryActiveMeta && (
+            <div
+              key={secondaryActiveMeta.id}
+              className="nav-context-pill"
+              data-tone={tone}
+              aria-current="location"
+            >
+              <span className="nav-context-dot" aria-hidden="true" />
+              <span>{secondaryActiveMeta.label}</span>
+            </div>
+          )}
+
+          {/* Separate 3-line hamburger button + full-portfolio dropdown */}
           <div className="nav-more-wrapper" ref={moreRef}>
             <button
-              className={`nav-more-btn${isMoreActive ? " nav-more-btn--active" : ""}`}
+              ref={menuBtnRef}
+              className={`nav-hamburger-btn${moreOpen ? " nav-hamburger-btn--open" : ""}${isSecondaryActive ? " nav-hamburger-btn--active" : ""}`}
+              data-tone={tone}
               onClick={() => setMoreOpen((o) => !o)}
+              aria-label={moreOpen ? "Close all sections menu" : "Open all sections menu"}
               aria-expanded={moreOpen}
-              aria-haspopup="true"
+              aria-haspopup="menu"
+              aria-controls="nav-all-sections-menu"
               type="button"
             >
-              More
-              <ChevronDown
-                size={12}
-                strokeWidth={2}
-                className={`nav-more-chevron${moreOpen ? " nav-more-chevron--open" : ""}`}
-              />
+              <span className="nav-hamburger-lines" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
             </button>
 
             {moreOpen && (
-              <div className="nav-more-dropdown" role="menu">
-                {MORE_LINKS.map((link) => {
-                  const Icon = link.icon;
+              <div
+                id="nav-all-sections-menu"
+                className="nav-more-dropdown"
+                data-tone={tone}
+                role="menu"
+                aria-label="All portfolio sections"
+                onKeyDown={handleDropdownKeyDown}
+              >
+                {PRIMARY_LINKS.map((link, idx) => {
+                  const isActive = activeId === link.id;
                   return (
                     <button
                       key={link.id}
-                      className={`nav-dropdown-item${activeId === link.id ? " nav-dropdown-item--active" : ""}`}
+                      ref={(el) => {
+                        dropdownItemRefs.current[idx] = el;
+                      }}
+                      className={`nav-dropdown-item${isActive ? " nav-dropdown-item--active" : ""}`}
                       onClick={() => {
                         handleNavigate(link.id);
                         setMoreOpen(false);
                       }}
                       role="menuitem"
+                      aria-current={isActive ? "page" : undefined}
                       type="button"
                     >
-                      <Icon size={14} strokeWidth={1.8} />
+                      <span className="nav-dropdown-icon" aria-hidden="true">{link.icon}</span>
+                      <span>{link.label}</span>
+                      {isActive && <span className="nav-dropdown-dot" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+
+                <div className="nav-dropdown-divider" role="separator" aria-hidden="true" />
+
+                {SECONDARY_LINKS.map((link, sIdx) => {
+                  const Icon = link.icon;
+                  const isActive = activeId === link.id;
+                  return (
+                    <button
+                      key={link.id}
+                      ref={(el) => {
+                        dropdownItemRefs.current[PRIMARY_LINKS.length + sIdx] = el;
+                      }}
+                      className={`nav-dropdown-item${isActive ? " nav-dropdown-item--active" : ""}`}
+                      onClick={() => {
+                        handleNavigate(link.id);
+                        setMoreOpen(false);
+                      }}
+                      role="menuitem"
+                      aria-current={isActive ? "page" : undefined}
+                      type="button"
+                    >
+                      <span className="nav-dropdown-icon" aria-hidden="true">
+                        <Icon size={14} strokeWidth={1.8} />
+                      </span>
                       <span>{link.label}</span>
                       {link.suffix && <span className="nav-dropdown-suffix">{link.suffix}</span>}
+                      {isActive && !link.suffix && <span className="nav-dropdown-dot" aria-hidden="true" />}
                     </button>
                   );
                 })}
@@ -400,7 +488,7 @@ export default function Navbar() {
         </div>
       ) : (
         /* ── Mobile & Tablet Navbar (<= 820px) ── */
-        <div ref={mobileBarRef} className="mobile-nav-bar" style={wrapperStyle}>
+        <div ref={mobileBarRef} className="mobile-nav-bar" data-tone={tone} style={wrapperStyle}>
           <button
             type="button"
             className="mobile-nav-brand"
@@ -426,13 +514,17 @@ export default function Navbar() {
 
             <button
               type="button"
-              className={`mobile-menu-btn${mobileMenuOpen ? " mobile-menu-btn--open" : ""}`}
+              className={`nav-hamburger-btn nav-hamburger-btn--mobile${mobileMenuOpen ? " nav-hamburger-btn--open" : ""}${isSecondaryActive ? " nav-hamburger-btn--active" : ""}`}
+              data-tone={tone}
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileMenuOpen}
             >
-              {mobileMenuOpen ? <X size={17} strokeWidth={2} /> : <Menu size={17} strokeWidth={2} />}
-              <span className="mobile-menu-label">{mobileMenuOpen ? "Close" : "Menu"}</span>
+              <span className="nav-hamburger-lines" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
             </button>
           </div>
         </div>
@@ -495,7 +587,7 @@ export default function Navbar() {
               <div className="mobile-drawer-group">
                 <span className="mobile-drawer-group-label">MORE EXPLORATION</span>
                 <div className="mobile-drawer-links">
-                  {MORE_LINKS.map((link) => {
+                  {SECONDARY_LINKS.map((link) => {
                     const Icon = link.icon;
                     const isActive = activeId === link.id;
                     return (
@@ -563,80 +655,176 @@ const NAVBAR_CSS = `
           z-index: 1000;
         }
 
-        /* ── Pill + More row ── */
+        /* ── Pill + Context + Hamburger row ── */
         .nav-pill-row {
           display: flex;
           align-items: center;
-          gap: 4px;
+          gap: 6px;
           max-width: 100%;
         }
 
-        /* ── More button ── */
+        /* ── Dynamic Current-Section Context Pill (only for non-primary sections) ── */
+        .nav-context-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          height: 35px;
+          padding: 0 13px;
+          border-radius: 999px;
+          font-family: var(--font-body, ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif);
+          font-size: 12px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
+          color: #F1F7FF;
+          background: color-mix(in srgb, rgba(255,60,172,0.16) calc(var(--accent-mix,1)*100%), rgba(14,16,24,.72));
+          border: 1px solid color-mix(in srgb, rgba(217,70,239,0.58) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.16));
+          -webkit-backdrop-filter: blur(14px) saturate(1.25);
+          backdrop-filter: blur(14px) saturate(1.25);
+          box-shadow: 0 14px 30px -8px rgba(0,0,0,.55), 0 0 14px color-mix(in srgb, rgba(255,60,172,0.28) calc(var(--accent-mix,1)*100%), rgba(0,0,0,0));
+          white-space: nowrap;
+          flex-shrink: 0;
+          animation: contextPillIn .24s cubic-bezier(0.16, 1, 0.3, 1) both;
+          -webkit-font-smoothing: antialiased;
+        }
+        .nav-context-pill[data-tone="light"] {
+          color: #0B132B;
+          background: rgba(255,255,255,.8);
+          border-color: rgba(11,19,43,.14);
+          box-shadow: 0 12px 26px -8px rgba(0,24,64,.16);
+        }
+        .nav-context-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          background: color-mix(in srgb, #FF3CAC calc(var(--accent-mix,1)*100%), #F1F7FF);
+          box-shadow: 0 0 8px color-mix(in srgb, rgba(255,60,172,0.85) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.45));
+        }
+        @keyframes contextPillIn {
+          from { opacity: 0; transform: translateX(-6px) scale(0.94); }
+          to   { opacity: 1; transform: translateX(0) scale(1); }
+        }
+
+        /* ── Minimal 3-line Hamburger button ── */
         .nav-more-wrapper {
           position: relative;
           flex-shrink: 0;
+          margin-left: 2px;
         }
-        .nav-more-btn {
+        .nav-hamburger-btn {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
+          justify-content: center;
+          width: 35px;
           height: 35px;
-          padding: 0 11px;
+          padding: 0;
           border-radius: 999px;
-          font-family: var(--font-body, ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif);
-          font-size: 12.5px;
-          font-weight: 500;
-          color: rgba(241,247,255,.7);
-          background: rgba(14,16,24,.68);
-          border: 1px solid rgba(255,255,255,.1);
-          -webkit-backdrop-filter: blur(14px);
-          backdrop-filter: blur(14px);
+          color: rgba(241,247,255,.85);
+          background: rgba(14,16,24,.7);
+          border: 1px solid rgba(255,255,255,.12);
+          -webkit-backdrop-filter: blur(14px) saturate(1.25);
+          backdrop-filter: blur(14px) saturate(1.25);
           cursor: pointer;
-          transition: color .25s ease, background .25s ease, border-color .25s ease;
-          white-space: nowrap;
           box-shadow: 0 14px 30px -8px rgba(0,0,0,.6), 0 3px 10px rgba(0,0,0,.35);
-          -webkit-font-smoothing: antialiased;
+          transition: background .22s ease, border-color .22s ease, color .22s ease, transform .2s ease, box-shadow .22s ease;
         }
-        .nav-more-btn:hover {
-          color: #F1F7FF;
-          background: rgba(14,16,24,.82);
+        .nav-hamburger-btn[data-tone="light"] {
+          color: #0B132B;
+          background: rgba(255,255,255,.8);
+          border-color: rgba(11,19,43,.14);
+          box-shadow: 0 12px 26px -8px rgba(0,24,64,.16), 0 2px 6px rgba(0,20,50,.06);
         }
-        .nav-more-btn--active {
-          color: #F1F7FF;
-          font-weight: 600;
-          background: color-mix(in srgb, rgba(255,60,172,0.2) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.1));
-          border-color: color-mix(in srgb, rgba(217,70,239,0.92) calc(var(--accent-mix,1)*100%), rgba(245,247,255,0.9));
+        .nav-hamburger-btn--mobile {
+          width: 31px;
+          height: 31px;
+          box-shadow: none;
+        }
+        .nav-hamburger-btn:hover {
+          transform: translateY(-1px);
+          background: rgba(22,25,36,.88);
+          border-color: rgba(255,255,255,.24);
+          color: #FFFFFF;
+        }
+        .nav-hamburger-btn[data-tone="light"]:hover {
+          background: rgba(255,255,255,.95);
+          border-color: rgba(11,19,43,.24);
+          color: #0B132B;
+        }
+        .nav-hamburger-btn:active {
+          transform: scale(0.94);
+        }
+        .nav-hamburger-btn:focus-visible {
+          outline: 2px solid #FF3CAC;
+          outline-offset: 2px;
+        }
+        .nav-hamburger-btn--active,
+        .nav-hamburger-btn--open {
+          border-color: color-mix(in srgb, rgba(217,70,239,0.85) calc(var(--accent-mix,1)*100%), rgba(245,247,255,0.65));
+          background: color-mix(in srgb, rgba(255,60,172,0.2) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.12));
+          color: #FFFFFF;
+        }
+        .nav-hamburger-lines {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          width: 14px;
+          height: 10px;
+        }
+        .nav-hamburger-lines i {
+          display: block;
+          width: 100%;
+          height: 1.5px;
+          border-radius: 2px;
+          background: currentColor;
+          transform-origin: center;
+          transition: transform .24s cubic-bezier(0.22, 1, 0.36, 1), opacity .18s ease, width .22s ease;
+        }
+        .nav-hamburger-btn--open .nav-hamburger-lines i:nth-child(1) {
+          transform: translateY(4.25px) rotate(45deg);
+        }
+        .nav-hamburger-btn--open .nav-hamburger-lines i:nth-child(2) {
+          opacity: 0;
+          transform: scaleX(0.25);
+        }
+        .nav-hamburger-btn--open .nav-hamburger-lines i:nth-child(3) {
+          transform: translateY(-4.25px) rotate(-45deg);
         }
 
-        /* ── More chevron ── */
-        .nav-more-chevron {
-          transition: transform .2s ease;
-          display: inline-block;
-          flex-shrink: 0;
-        }
-        .nav-more-chevron--open {
-          transform: rotate(180deg);
-        }
-
-        /* ── Dropdown panel ── */
+        /* ── Full-portfolio Dropdown panel ── */
         .nav-more-dropdown {
           position: absolute;
-          top: calc(100% + 8px);
+          top: calc(100% + 10px);
           right: 0;
-          min-width: 195px;
-          background: rgba(14,16,24,.92);
+          min-width: 215px;
+          max-height: calc(100vh - 80px);
+          overflow-y: auto;
+          background: rgba(14,16,24,.94);
           border: 1px solid rgba(255,255,255,.12);
-          border-radius: 14px;
-          -webkit-backdrop-filter: blur(20px);
-          backdrop-filter: blur(20px);
+          border-radius: 16px;
+          -webkit-backdrop-filter: blur(22px) saturate(1.25);
+          backdrop-filter: blur(22px) saturate(1.25);
           padding: 6px;
-          box-shadow: 0 20px 50px -10px rgba(0,0,0,.8), 0 4px 16px rgba(0,0,0,.5);
+          box-shadow: 0 22px 54px -10px rgba(0,0,0,.82), 0 4px 16px rgba(0,0,0,.5);
           z-index: 200;
           animation: moreDropIn .18s cubic-bezier(0.16,1,0.3,1) both;
+        }
+        .nav-more-dropdown[data-tone="light"] {
+          background: rgba(250,249,246,.95);
+          border-color: rgba(11,19,43,.12);
+          box-shadow: 0 20px 44px -12px rgba(0,24,64,.22), 0 4px 14px rgba(0,20,50,.08);
         }
         @keyframes moreDropIn {
           from { opacity:0; transform: translateY(-6px) scale(0.97); }
           to   { opacity:1; transform: translateY(0)   scale(1);    }
+        }
+        .nav-dropdown-divider {
+          height: 1px;
+          margin: 5px 8px;
+          background: rgba(255,255,255,.09);
+        }
+        .nav-more-dropdown[data-tone="light"] .nav-dropdown-divider {
+          background: rgba(11,19,43,.1);
         }
 
         /* ── Dropdown items ── */
@@ -645,33 +833,73 @@ const NAVBAR_CSS = `
           align-items: center;
           gap: 9px;
           width: 100%;
-          padding: 9px 12px;
-          border-radius: 9px;
+          padding: 8px 11px;
+          border-radius: 10px;
           font-family: var(--font-body, ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif);
           font-size: 12.5px;
           font-weight: 500;
-          color: rgba(241,247,255,.72);
+          color: rgba(241,247,255,.76);
           background: transparent;
           border: none;
           cursor: pointer;
           text-align: left;
-          transition: background .18s ease, color .18s ease;
+          transition: background .16s ease, color .16s ease;
           -webkit-font-smoothing: antialiased;
           white-space: nowrap;
         }
-        .nav-dropdown-item:hover {
-          background: rgba(255,255,255,.07);
+        .nav-more-dropdown[data-tone="light"] .nav-dropdown-item {
+          color: rgba(11,19,43,.76);
+        }
+        .nav-dropdown-item:hover,
+        .nav-dropdown-item:focus-visible {
+          background: rgba(255,255,255,.08);
           color: #F1F7FF;
+          outline: none;
+        }
+        .nav-more-dropdown[data-tone="light"] .nav-dropdown-item:hover,
+        .nav-more-dropdown[data-tone="light"] .nav-dropdown-item:focus-visible {
+          background: rgba(11,19,43,.07);
+          color: #0B132B;
         }
         .nav-dropdown-item--active {
           color: #F1F7FF;
           font-weight: 600;
-          background: color-mix(in srgb, rgba(255,60,172,0.2) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.05));
+          background: color-mix(in srgb, rgba(255,60,172,0.22) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.08));
+        }
+        .nav-more-dropdown[data-tone="light"] .nav-dropdown-item--active {
+          color: #0B132B;
+          background: rgba(11,19,43,.08);
+        }
+        .nav-dropdown-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 16px;
+          height: 16px;
+          flex-shrink: 0;
+          opacity: .85;
+        }
+        .nav-dropdown-dot {
+          margin-left: auto;
+          width: 5px;
+          height: 5px;
+          border-radius: 50%;
+          background: color-mix(in srgb, #FF3CAC calc(var(--accent-mix,1)*100%), currentColor);
         }
         .nav-dropdown-suffix {
           margin-left: auto;
           font-size: 11px;
           opacity: .6;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .nav-context-pill,
+          .nav-more-dropdown {
+            animation: none !important;
+          }
+          .nav-hamburger-lines i {
+            transition: none !important;
+          }
         }
 
         /* ── Mobile bar (<= 820px) ── */

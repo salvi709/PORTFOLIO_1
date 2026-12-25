@@ -1,0 +1,436 @@
+/* ============================================================
+   Final Cinematic Intro Enhancement — Cutout-Isolated Lightning
+   Dark Pause -> Real Branching Silhouette Lightning -> Cutout Glitch -> Clean Hero
+   Layered at z-index: 195 (strictly BELOW .entry-transition at z-index: 200)
+   so the existing loading screen dissolves seamlessly into pure cinema black.
+   ============================================================ */
+
+.cinematic-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 195;
+  pointer-events: none;
+  overflow: hidden;
+  --intro-p-left: 43vw;
+  --intro-p-top: 13vh;
+  --intro-p-w: 220px;
+  --intro-p-h: 390px;
+  --intro-v-scale: 2.2;
+}
+
+/* Pure obsidian veil — NO rectangular hole or bright video-edge glow */
+.cinematic-intro__veil {
+  position: absolute;
+  inset: 0;
+  background: #050507;
+  opacity: 1;
+  will-change: opacity;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__veil {
+  animation: intro-veil-glitch 0.72s steps(1, end) forwards;
+}
+
+.cinematic-intro[data-stage="settle"] .cinematic-intro__veil {
+  opacity: 0;
+  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Cutout-isolated portrait wrapper synced 1:1 with live .portrait-camera rect.
+   Bottom-only feathered alpha fade lets black shirt chest melt into obsidian cleanly. */
+.cinematic-intro__cutout-wrap {
+  position: absolute;
+  left: var(--intro-p-left);
+  top: var(--intro-p-top);
+  width: var(--intro-p-w);
+  height: var(--intro-p-h);
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
+  will-change: opacity, transform;
+}
+
+.cinematic-intro[data-stage="lightning"] .cinematic-intro__cutout-wrap {
+  opacity: 1;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__cutout-wrap {
+  opacity: 1;
+  animation: intro-cutout-fade 0.72s steps(1, end) forwards;
+}
+
+.cinematic-intro[data-stage="settle"] .cinematic-intro__cutout-wrap {
+  opacity: 0;
+}
+
+/* Isolated RGBA portrait cutout PNG (zero rectangular background pixels) */
+.cinematic-intro__cutout-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(var(--intro-v-scale, 2.2));
+  transform-origin: 52% 29%;
+  pointer-events: none;
+  will-change: opacity, filter, transform;
+}
+
+/* Main portrait silhouette lit dramatically in sync with the lightning strikes */
+.cinematic-intro__cutout-base {
+  opacity: 0;
+  filter: brightness(0.12) contrast(1.4);
+}
+
+.cinematic-intro[data-stage="lightning"] .cinematic-intro__cutout-base {
+  animation: intro-cutout-lightning 0.34s linear forwards;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__cutout-base {
+  animation: intro-cutout-glitch-base 0.72s steps(1, end) forwards;
+}
+
+/* Chromatic RGB ghost layers — strictly alpha-transparent cutout, zero box halo */
+.cinematic-intro__rgb {
+  opacity: 0;
+  mix-blend-mode: screen;
+}
+
+.cinematic-intro__rgb--cyan {
+  filter: sepia(1) hue-rotate(158deg) saturate(3.4) brightness(1.12);
+}
+
+.cinematic-intro__rgb--magenta {
+  filter: sepia(1) hue-rotate(288deg) saturate(3.2) brightness(1.06);
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__rgb--cyan {
+  animation: intro-rgb-cyan 0.72s steps(1, end) forwards;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__rgb--magenta {
+  animation: intro-rgb-magenta 0.72s steps(1, end) forwards;
+}
+
+/* Fine scanlines strictly alpha-masked to the portrait cutout (never across white background) */
+.cinematic-intro__scanlines {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 3px,
+    rgba(8, 12, 18, 0.28) 3px,
+    rgba(8, 12, 18, 0.28) 4px
+  );
+  transform: scale(var(--intro-v-scale, 2.2));
+  transform-origin: 52% 29%;
+  -webkit-mask-image: url("/media/portrait-cutout-frame0.png");
+  mask-image: url("/media/portrait-cutout-frame0.png");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__scanlines {
+  animation: intro-scanlines 0.72s steps(1, end) forwards;
+}
+
+/* Full-viewport lightning canvas — NEVER clips branching bolts to the video rectangle */
+.cinematic-intro__lightning-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Horizontal interference lines during the brief glitch handoff */
+.cinematic-intro__slices {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__slices {
+  opacity: 1;
+  animation: intro-slices-envelope 0.72s steps(1, end) forwards;
+}
+
+.cinematic-intro__slice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(232, 242, 255, 0.14);
+  box-shadow:
+    0 1px 0 rgba(112, 214, 255, 0.28),
+    0 -1px 0 rgba(255, 60, 172, 0.18);
+  will-change: transform, opacity;
+}
+
+.cinematic-intro__slice--a {
+  top: calc(var(--intro-p-top) + var(--intro-p-h) * 0.24);
+  height: 2px;
+}
+
+.cinematic-intro__slice--b {
+  top: calc(var(--intro-p-top) + var(--intro-p-h) * 0.56);
+  height: 3px;
+  background: rgba(5, 5, 7, 0.42);
+}
+
+.cinematic-intro__slice--c {
+  top: calc(var(--intro-p-top) + var(--intro-p-h) * 0.76);
+  height: 2px;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__slice--a {
+  animation: intro-slice-a 0.72s steps(1, end) forwards;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__slice--b {
+  animation: intro-slice-b 0.72s steps(1, end) forwards;
+}
+
+.cinematic-intro[data-stage="glitch"] .cinematic-intro__slice--c {
+  animation: intro-slice-c 0.72s steps(1, end) forwards;
+}
+
+/* Live .portrait-camera MUST remain free of filter/transform/will-change during intro
+   so mix-blend-mode: multiply keeps the video's white studio background 100% invisible.
+   All lighting, contrast, drop-shadow, and glitch displacement happen strictly on the
+   alpha-transparent cutout layers above. */
+
+/* Unobtrusive autoplay sound-enable pill (shown only when browser blocks autoplay) */
+.intro-audio-pill {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 210;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 12, 16, 0.78);
+  color: #f7f6f2;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font: 600 10.5px/1 var(--font-body, Manrope, Arial, sans-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.28s ease, transform 0.28s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.intro-audio-pill:hover {
+  border-color: rgba(217, 70, 239, 0.65);
+  background: rgba(20, 16, 26, 0.88);
+}
+
+.intro-audio-pill:focus-visible {
+  outline: 2px solid var(--accent-light, #f0abfc);
+  outline-offset: 2px;
+}
+
+.intro-audio-pill--leaving {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+/* Keyframes — tightly synchronized to lightning strikes (0.48s, 0.59s, 0.72s).
+   Because .cinematic-intro__cutout-base is an alpha-transparent cutout PNG,
+   every brightness/contrast/rim change strictly affects ONLY the body silhouette. */
+@keyframes intro-cutout-lightning {
+  0% {
+    opacity: 0.98;
+    filter: brightness(1.18) contrast(1.26) drop-shadow(-2px -1px 6px rgba(175, 222, 255, 0.42));
+  }
+  16% {
+    opacity: 0.58;
+    filter: brightness(0.45) contrast(1.38);
+  }
+  32% {
+    opacity: 0.98;
+    filter: brightness(1.12) contrast(1.22) drop-shadow(2px -1px 6px rgba(175, 222, 255, 0.38));
+  }
+  52% {
+    opacity: 0.42;
+    filter: brightness(0.35) contrast(1.42);
+  }
+  68% {
+    opacity: 0.94;
+    filter: brightness(1.08) contrast(1.2) drop-shadow(0 -1px 5px rgba(185, 228, 255, 0.34));
+  }
+  86% {
+    opacity: 0.68;
+    filter: brightness(0.68) contrast(1.28);
+  }
+  100% {
+    opacity: 0.9;
+    filter: brightness(0.95) contrast(1.16);
+  }
+}
+
+@keyframes intro-cutout-glitch-base {
+  0% { opacity: 0.92; filter: brightness(1.05) contrast(1.2); transform: scale(var(--intro-v-scale, 2.2)) translate3d(-3px, 0, 0); }
+  14% { opacity: 0.75; filter: brightness(0.9) contrast(1.14); transform: scale(var(--intro-v-scale, 2.2)) translate3d(4px, 0, 0); }
+  28% { opacity: 0.6; filter: none; transform: scale(var(--intro-v-scale, 2.2)); }
+  46% { opacity: 0.85; filter: brightness(1.08) contrast(1.18); transform: scale(var(--intro-v-scale, 2.2)) translate3d(-4px, 0, 0); }
+  62% { opacity: 0.38; filter: none; transform: scale(var(--intro-v-scale, 2.2)) translate3d(2px, 0, 0); }
+  80% { opacity: 0.14; filter: none; transform: scale(var(--intro-v-scale, 2.2)); }
+  100% { opacity: 0; transform: scale(var(--intro-v-scale, 2.2)); }
+}
+
+@keyframes intro-cutout-fade {
+  0% { opacity: 1; }
+  75% { opacity: 0.88; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-veil-glitch {
+  0% { opacity: 0.96; }
+  12% { opacity: 0.56; }
+  22% { opacity: 0.74; }
+  36% { opacity: 0.3; }
+  48% { opacity: 0.52; }
+  62% { opacity: 0.18; }
+  76% { opacity: 0.28; }
+  88% { opacity: 0.06; }
+  100% { opacity: 0; }
+}
+
+
+@keyframes intro-rgb-cyan {
+  0% { opacity: 0; }
+  8% {
+    opacity: 0.55;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-6px, 0, 0);
+    clip-path: inset(12% 0 56% 0);
+  }
+  20% { opacity: 0; }
+  34% {
+    opacity: 0.48;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-8px, 0, 0);
+    clip-path: inset(38% 0 32% 0);
+  }
+  46% { opacity: 0; }
+  58% {
+    opacity: 0.42;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-5px, 0, 0);
+    clip-path: inset(24% 0 46% 0);
+  }
+  70% { opacity: 0; }
+  82% {
+    opacity: 0.25;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-4px, 0, 0);
+    clip-path: inset(50% 0 22% 0);
+  }
+  92% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-rgb-magenta {
+  0% { opacity: 0; }
+  10% {
+    opacity: 0.5;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(6px, 0, 0);
+    clip-path: inset(28% 0 42% 0);
+  }
+  22% { opacity: 0; }
+  36% {
+    opacity: 0.44;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(7px, 0, 0);
+    clip-path: inset(52% 0 18% 0);
+  }
+  48% { opacity: 0; }
+  60% {
+    opacity: 0.38;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(4px, 0, 0);
+    clip-path: inset(16% 0 54% 0);
+  }
+  72% { opacity: 0; }
+  84% {
+    opacity: 0.22;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(4px, 0, 0);
+    clip-path: inset(44% 0 30% 0);
+  }
+  94% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-scanlines {
+  0% { opacity: 0.32; }
+  30% { opacity: 0.14; }
+  52% { opacity: 0.26; }
+  78% { opacity: 0.1; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-slices-envelope {
+  0% { opacity: 0.9; }
+  55% { opacity: 0.65; }
+  90% { opacity: 0.22; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-slice-a {
+  0% { opacity: 0; }
+  12% { opacity: 0.95; transform: translateX(-14px); }
+  26% { opacity: 0; }
+  52% { opacity: 0.75; transform: translateX(18px); }
+  66% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-slice-b {
+  0% { opacity: 0; }
+  26% { opacity: 0.85; transform: translateX(10px); }
+  40% { opacity: 0; }
+  68% { opacity: 0.6; transform: translateX(-15px); }
+  82% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes intro-slice-c {
+  0% { opacity: 0; }
+  38% { opacity: 0.8; transform: translateX(-18px); }
+  52% { opacity: 0; }
+  78% { opacity: 0.6; transform: translateX(12px); }
+  92% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@media (max-width: 699px) {
+  .intro-audio-pill {
+    right: 16px;
+    bottom: 18px;
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 9.5px;
+  }
+}
+
+/* Reduced motion: zero flashing, zero lightning, zero glitch, instant clean hero */
+@media (prefers-reduced-motion: reduce) {
+  .cinematic-intro,
+  .intro-audio-pill {
+    display: none !important;
+  }
+}

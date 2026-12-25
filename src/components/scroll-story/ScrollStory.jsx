@@ -67,6 +67,8 @@ export default function ScrollStory() {
           const syncHero = () => {
             videoUpdate.current?.(videoProgress(clock.value));
             hero.dataset.floating = String(clock.value > 0.8 && clock.value < 4.9);
+            hero.dataset.orbitTrigger = String(clock.value > 0.22 && clock.value < 4.9);
+            hero.dataset.orbitExit = String(clock.value >= 4.9);
             theme(clock.value < LIGHT_THEME_END);
           };
           const heroTimeline = gsap.timeline({
@@ -147,7 +149,12 @@ export default function ScrollStory() {
         const elapsed = master.current?.time() || 0;
         const time = elapsed - HERO_OFFSET;
         videoUpdate.current?.(videoProgress(elapsed));
-        rootNode.querySelector(".editorial-hero").dataset.floating = String(elapsed > 0.8 && elapsed < 4.9);
+        const heroEl = rootNode.querySelector(".editorial-hero");
+        if (heroEl) {
+          heroEl.dataset.floating = String(elapsed > 0.8 && elapsed < 4.9);
+          heroEl.dataset.orbitTrigger = String(elapsed > 0.22 && elapsed < 4.9);
+          heroEl.dataset.orbitExit = String(elapsed >= 4.9);
+        }
         theme(elapsed < LIGHT_THEME_END);
         wheelProgress.current = clock.value;
         wheelUpdate.current?.(clock.value);
@@ -379,6 +386,11 @@ export default function ScrollStory() {
       context.revert();
       master.current = null;
       delete document.documentElement.dataset.theme;
+      const heroEl = rootNode.querySelector(".editorial-hero");
+      if (heroEl) {
+        delete heroEl.dataset.orbitTrigger;
+        delete heroEl.dataset.orbitExit;
+      }
       rootNode.querySelectorAll("[inert],[aria-hidden]").forEach((el) => {
         if (el.classList.contains("scene") || el.classList.contains("selected-work")) {
           el.inert = false;

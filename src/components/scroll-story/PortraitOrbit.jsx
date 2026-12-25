@@ -221,6 +221,19 @@ function buildRingTrack(ring, radiusScaleX, radiusScaleY, dropScale, segments = 
   return new THREE.LineLoop(geo, mat);
 }
 
+function computeBurstMultiplier(t) {
+  if (t < 0 || t >= 3.0) return 1.0;
+  // Phase A: Energetic fast burst (~3.2x -> 4.6x -> 3.6x over ~1.25s)
+  if (t < 0.14) {
+    return 3.2 + 1.4 * (1 - Math.pow(1 - t / 0.14, 2));
+  }
+  if (t < 1.25) {
+    return 4.6 - 1.0 * ((t - 0.14) / 1.11);
+  }
+  // Phase B: Smooth momentum-based ease-out deceleration (3.6x -> 1.0x over ~1.75s)
+  return 1.0 + 2.6 * Math.pow(1 - (t - 1.25) / 1.75, 2.7);
+}
+
 export default function PortraitOrbit({ heroRef, portraitRef }) {
   const backCanvasRef = useRef(null);
   const frontCanvasRef = useRef(null);
@@ -387,6 +400,9 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       lastTime: 0,
       elapsed: 0,
       active: heroEl.dataset.floating === "true",
+      orbitTriggered: false,
+      orbitExit: heroEl.dataset.orbitExit === "true",
+      burstElapsed: -1,
       inView: true,
       docVisible: !document.hidden,
       fade: 0,
@@ -617,13 +633,27 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.elapsed += dt;
 
       const shouldRun =
-        state.active &&
+        (state.active || (state.orbitTriggered && !state.orbitExit)) &&
         state.inView &&
         state.docVisible &&
         heroEl.getAttribute("aria-hidden") !== "true";
 
+      let burstMul = 1.0;
+      if (shouldRun && state.burstElapsed >= 0) {
+        burstMul = computeBurstMultiplier(state.burstElapsed);
+        state.burstElapsed += dt;
+        if (state.burstElapsed >= 3.0) {
+          state.burstElapsed = -1;
+        }
+      }
+
       const targetFade = shouldRun ? 1 : 0;
-      const fadeLambda = targetFade > state.fade ? 3.5 : 4.6;
+      const fadeLambda =
+        targetFade > state.fade
+          ? state.burstElapsed >= 0 && state.burstElapsed < 0.8
+            ? 5.6
+            : 3.5
+          : 4.6;
       state.fade += (targetFade - state.fade) * (1 - Math.exp(-fadeLambda * dt));
 
       if (!shouldRun && state.fade < 0.004) {
@@ -666,7 +696,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         // Individual hovered card slows smoothly to ~10% of its normal orbital speed
         const localSpeed = 1 - 0.9 * focus;
         const ring = RINGS[item.ring];
-        entry.angle += item.speed * ring.speedSign * state.globalSpeed * localSpeed * dt;
+        entry.angle += item.speed * ring.speedSign * state.globalSpeed * localSpeed * burstMul * dt;
 
         const theta = entry.angle;
         const cosT = Math.cos(theta);
@@ -716,9 +746,10 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         const dynamicBend =
           (0.08 + 0.64 * Math.pow(sideTurn, 1.35) + 0.28 * rearTurn) * (1 - 0.72 * focus);
 
+        const burstEnergy = Math.max(0, Math.min(1, (burstMul - 1) / 3.6));
         uniforms.uTime.value = state.elapsed;
         uniforms.uBend.value = dynamicBend;
-        uniforms.uWaveAmp.value = (0.045 + 0.06 * sideTurn) * (1 - 0.6 * focus);
+        uniforms.uWaveAmp.value = (0.045 + 0.06 * sideTurn + 0.025 * burstEnergy) * (1 - 0.6 * focus);
         uniforms.uHover.value = focus;
 
         // Subtle perspective depth scale + gentle face-window fade so portrait eyes stay dominant
@@ -768,10 +799,29 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       }
     };
 
-    const syncActive = () => {
+    const tryTriggerFromScroll = () => {
+      if (disposed || reducedMQ.matches) return;
       state.active = heroEl.dataset.floating === "true";
-      if (state.active) resize();
+      state.orbitExit = heroEl.dataset.orbitExit === "true";
+      const scrollTriggerHit =
+        heroEl.dataset.orbitTrigger === "true" ||
+        state.active ||
+        (window.scrollY >= 64 && !state.orbitExit);
+
+      // Latch ONCE on slight initial scroll — never hides or re-bursts on tiny scroll jitters
+      if (!state.orbitTriggered && scrollTriggerHit && !state.orbitExit) {
+        state.orbitTriggered = true;
+        state.burstElapsed = 0;
+        resize();
+      }
+      if (state.active || (state.orbitTriggered && !state.orbitExit)) {
+        resize();
+      }
       ensureLoop();
+    };
+
+    const syncActive = () => {
+      tryTriggerFromScroll();
     };
 
     const onPointerMove = (event) => {
@@ -808,7 +858,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
     const mutationObserver = new MutationObserver(syncActive);
     mutationObserver.observe(heroEl, {
       attributes: true,
-      attributeFilter: ["data-floating", "aria-hidden"],
+      attributeFilter: ["data-floating", "data-orbit-trigger", "data-orbit-exit", "aria-hidden"],
     });
 
     const intersectionObserver = new IntersectionObserver(
@@ -840,6 +890,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
     }
 
     window.addEventListener("resize", resize, { passive: true });
+    window.addEventListener("scroll", tryTriggerFromScroll, { passive: true });
     heroEl.addEventListener("pointermove", onPointerMove, { passive: true });
     heroEl.addEventListener("pointerleave", onPointerLeave);
     document.addEventListener("visibilitychange", onVisibility);
@@ -854,6 +905,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       mutationObserver.disconnect();
       intersectionObserver.disconnect();
       window.removeEventListener("resize", resize);
+      window.removeEventListener("scroll", tryTriggerFromScroll);
       heroEl.removeEventListener("pointermove", onPointerMove);
       heroEl.removeEventListener("pointerleave", onPointerLeave);
       document.removeEventListener("visibilitychange", onVisibility);
