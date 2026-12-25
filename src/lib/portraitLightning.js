@@ -167,25 +167,25 @@ function strokeElectricPath(ctx, pts, widthScale, intensity, includeOuterGlow = 
   // 1) Tight electric-blue ionized corona
   if (includeOuterGlow) {
     trace();
-    ctx.strokeStyle = `rgba(98, 178, 255, ${(intensity * 0.34).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(98, 178, 255, ${(intensity * 0.29).toFixed(3)})`;
     ctx.lineWidth = 6.2 * widthScale;
     ctx.shadowColor = "rgba(130, 200, 255, 0.9)";
-    ctx.shadowBlur = 18 * widthScale;
+    ctx.shadowBlur = 15 * widthScale;
     ctx.stroke();
   }
 
   // 2) Bright cool-white inner filament
   trace();
   ctx.shadowColor = "rgba(190, 226, 255, 0.85)";
-  ctx.shadowBlur = 7 * widthScale;
-  ctx.strokeStyle = `rgba(210, 234, 255, ${(intensity * 0.88).toFixed(3)})`;
+  ctx.shadowBlur = 6 * widthScale;
+  ctx.strokeStyle = `rgba(210, 234, 255, ${(intensity * 0.78).toFixed(3)})`;
   ctx.lineWidth = 2.1 * widthScale;
   ctx.stroke();
 
   // 3) Razor-sharp pure white electric core
   trace();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, intensity * 1.05).toFixed(3)})`;
+  ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, intensity * 0.92).toFixed(3)})`;
   ctx.lineWidth = 0.95 * widthScale;
   ctx.stroke();
 
@@ -203,8 +203,8 @@ function drawContourRimLight(ctx, pts, intensity) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.shadowColor = "rgba(165, 215, 255, 0.9)";
-  ctx.shadowBlur = 16;
-  ctx.strokeStyle = `rgba(220, 239, 255, ${(intensity * 0.52).toFixed(3)})`;
+  ctx.shadowBlur = 13;
+  ctx.strokeStyle = `rgba(220, 239, 255, ${(intensity * 0.45).toFixed(3)})`;
   ctx.lineWidth = 2.6;
   ctx.stroke();
   ctx.restore();
@@ -294,14 +294,14 @@ function buildStrike(kind, rect, tx, seed) {
  * - 0.84–1.34s: Short sporadic glitch micro-arcs along the actual silhouette
  */
 const STRIKE_SCHEDULE = [
-  { start: 0.48, dur: 0.16, kind: "left-main", seed: 104729, peak: 1.0 },
-  { start: 0.59, dur: 0.14, kind: "right-flicker", seed: 224737, peak: 0.92 },
-  { start: 0.67, dur: 0.11, kind: "left-main", seed: 350377, peak: 0.68 },
-  { start: 0.72, dur: 0.13, kind: "crown-crawl", seed: 479909, peak: 0.78 },
-  { start: 0.88, dur: 0.075, kind: "micro", seed: 611953, peak: 0.62 },
-  { start: 1.03, dur: 0.07, kind: "micro", seed: 746773, peak: 0.58 },
-  { start: 1.18, dur: 0.065, kind: "right-flicker", seed: 882377, peak: 0.45 },
-  { start: 1.32, dur: 0.055, kind: "micro", seed: 999983, peak: 0.36 },
+  { start: 0.48, dur: 0.16, kind: "left-main", seed: 104729, peak: 0.87 },
+  { start: 0.59, dur: 0.14, kind: "right-flicker", seed: 224737, peak: 0.80 },
+  { start: 0.67, dur: 0.11, kind: "left-main", seed: 350377, peak: 0.59 },
+  { start: 0.72, dur: 0.13, kind: "crown-crawl", seed: 479909, peak: 0.68 },
+  { start: 0.88, dur: 0.075, kind: "micro", seed: 611953, peak: 0.54 },
+  { start: 1.03, dur: 0.07, kind: "micro", seed: 746773, peak: 0.50 },
+  { start: 1.18, dur: 0.065, kind: "right-flicker", seed: 882377, peak: 0.39 },
+  { start: 1.32, dur: 0.055, kind: "micro", seed: 999983, peak: 0.31 },
 ];
 
 export class PortraitLightningController {

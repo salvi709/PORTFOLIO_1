@@ -142,6 +142,7 @@ const NIMBUS_CSS = `
   -webkit-backdrop-filter:blur(8px);
   transition:transform 0.38s cubic-bezier(0.25, 1, 0.5, 1),
              width 0.38s cubic-bezier(0.25, 1, 0.5, 1),
+             opacity 0.22s ease,
              border-color 0.4s ease,
              box-shadow 0.4s ease,
              background-color 0.4s ease;
@@ -577,10 +578,18 @@ export const LiquidNavbar = React.memo(function LiquidNavbar({
   const measure = React.useCallback(() => {
     const nav = navRef.current
     const el = itemRefs.current[current]
-    if (!nav || !el) return
+    if (!nav) return
+
+    if (!el) {
+      if (bubbleRef.current) {
+        bubbleRef.current.style.opacity = "0"
+      }
+      return
+    }
 
     // Position the single shared active bubble smoothly over the current active item
     if (bubbleRef.current) {
+      bubbleRef.current.style.opacity = "1"
       const left = el.offsetLeft
       const width = el.offsetWidth
       if (!hasMountedRef.current || isResizingRef.current) {

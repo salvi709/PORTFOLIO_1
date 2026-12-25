@@ -123,8 +123,8 @@
     to bottom,
     rgba(255, 255, 255, 0) 0px,
     rgba(255, 255, 255, 0) 3px,
-    rgba(8, 12, 18, 0.28) 3px,
-    rgba(8, 12, 18, 0.28) 4px
+    rgba(8, 12, 18, 0.21) 3px,
+    rgba(8, 12, 18, 0.21) 4px
   );
   transform: scale(var(--intro-v-scale, 2.2));
   transform-origin: 52% 29%;
@@ -259,41 +259,41 @@
    every brightness/contrast/rim change strictly affects ONLY the body silhouette. */
 @keyframes intro-cutout-lightning {
   0% {
-    opacity: 0.98;
-    filter: brightness(1.18) contrast(1.26) drop-shadow(-2px -1px 6px rgba(175, 222, 255, 0.42));
+    opacity: 0.96;
+    filter: brightness(1.12) contrast(1.22) drop-shadow(-2px -1px 5px rgba(175, 222, 255, 0.35));
   }
   16% {
     opacity: 0.58;
-    filter: brightness(0.45) contrast(1.38);
+    filter: brightness(0.45) contrast(1.34);
   }
   32% {
-    opacity: 0.98;
-    filter: brightness(1.12) contrast(1.22) drop-shadow(2px -1px 6px rgba(175, 222, 255, 0.38));
+    opacity: 0.96;
+    filter: brightness(1.08) contrast(1.19) drop-shadow(2px -1px 5px rgba(175, 222, 255, 0.32));
   }
   52% {
     opacity: 0.42;
-    filter: brightness(0.35) contrast(1.42);
+    filter: brightness(0.36) contrast(1.38);
   }
   68% {
-    opacity: 0.94;
-    filter: brightness(1.08) contrast(1.2) drop-shadow(0 -1px 5px rgba(185, 228, 255, 0.34));
+    opacity: 0.92;
+    filter: brightness(1.05) contrast(1.17) drop-shadow(0 -1px 4px rgba(185, 228, 255, 0.28));
   }
   86% {
     opacity: 0.68;
-    filter: brightness(0.68) contrast(1.28);
+    filter: brightness(0.68) contrast(1.24);
   }
   100% {
     opacity: 0.9;
-    filter: brightness(0.95) contrast(1.16);
+    filter: brightness(0.95) contrast(1.14);
   }
 }
 
 @keyframes intro-cutout-glitch-base {
-  0% { opacity: 0.92; filter: brightness(1.05) contrast(1.2); transform: scale(var(--intro-v-scale, 2.2)) translate3d(-3px, 0, 0); }
-  14% { opacity: 0.75; filter: brightness(0.9) contrast(1.14); transform: scale(var(--intro-v-scale, 2.2)) translate3d(4px, 0, 0); }
+  0% { opacity: 0.92; filter: brightness(1.03) contrast(1.14); transform: scale(var(--intro-v-scale, 2.2)) translate3d(-2px, 0, 0); }
+  14% { opacity: 0.75; filter: brightness(0.92) contrast(1.1); transform: scale(var(--intro-v-scale, 2.2)) translate3d(3px, 0, 0); }
   28% { opacity: 0.6; filter: none; transform: scale(var(--intro-v-scale, 2.2)); }
-  46% { opacity: 0.85; filter: brightness(1.08) contrast(1.18); transform: scale(var(--intro-v-scale, 2.2)) translate3d(-4px, 0, 0); }
-  62% { opacity: 0.38; filter: none; transform: scale(var(--intro-v-scale, 2.2)) translate3d(2px, 0, 0); }
+  46% { opacity: 0.85; filter: brightness(1.05) contrast(1.13); transform: scale(var(--intro-v-scale, 2.2)) translate3d(-3px, 0, 0); }
+  62% { opacity: 0.38; filter: none; transform: scale(var(--intro-v-scale, 2.2)) translate3d(1.5px, 0, 0); }
   80% { opacity: 0.14; filter: none; transform: scale(var(--intro-v-scale, 2.2)); }
   100% { opacity: 0; transform: scale(var(--intro-v-scale, 2.2)); }
 }
@@ -320,26 +320,26 @@
 @keyframes intro-rgb-cyan {
   0% { opacity: 0; }
   8% {
-    opacity: 0.55;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-6px, 0, 0);
+    opacity: 0.42;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-4.5px, 0, 0);
     clip-path: inset(12% 0 56% 0);
   }
   20% { opacity: 0; }
   34% {
-    opacity: 0.48;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-8px, 0, 0);
+    opacity: 0.36;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-6px, 0, 0);
     clip-path: inset(38% 0 32% 0);
   }
   46% { opacity: 0; }
   58% {
-    opacity: 0.42;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-5px, 0, 0);
+    opacity: 0.32;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-3.8px, 0, 0);
     clip-path: inset(24% 0 46% 0);
   }
   70% { opacity: 0; }
   82% {
-    opacity: 0.25;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-4px, 0, 0);
+    opacity: 0.19;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(-3px, 0, 0);
     clip-path: inset(50% 0 22% 0);
   }
   92% { opacity: 0; }
@@ -349,26 +349,26 @@
 @keyframes intro-rgb-magenta {
   0% { opacity: 0; }
   10% {
-    opacity: 0.5;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(6px, 0, 0);
+    opacity: 0.38;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(4.5px, 0, 0);
     clip-path: inset(28% 0 42% 0);
   }
   22% { opacity: 0; }
   36% {
-    opacity: 0.44;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(7px, 0, 0);
+    opacity: 0.33;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(5.2px, 0, 0);
     clip-path: inset(52% 0 18% 0);
   }
   48% { opacity: 0; }
   60% {
-    opacity: 0.38;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(4px, 0, 0);
+    opacity: 0.29;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(3px, 0, 0);
     clip-path: inset(16% 0 54% 0);
   }
   72% { opacity: 0; }
   84% {
-    opacity: 0.22;
-    transform: scale(var(--intro-v-scale, 2.2)) translate3d(4px, 0, 0);
+    opacity: 0.17;
+    transform: scale(var(--intro-v-scale, 2.2)) translate3d(3px, 0, 0);
     clip-path: inset(44% 0 30% 0);
   }
   94% { opacity: 0; }
@@ -376,43 +376,43 @@
 }
 
 @keyframes intro-scanlines {
-  0% { opacity: 0.32; }
-  30% { opacity: 0.14; }
-  52% { opacity: 0.26; }
-  78% { opacity: 0.1; }
+  0% { opacity: 0.24; }
+  30% { opacity: 0.11; }
+  52% { opacity: 0.2; }
+  78% { opacity: 0.08; }
   100% { opacity: 0; }
 }
 
 @keyframes intro-slices-envelope {
-  0% { opacity: 0.9; }
-  55% { opacity: 0.65; }
-  90% { opacity: 0.22; }
+  0% { opacity: 0.7; }
+  55% { opacity: 0.5; }
+  90% { opacity: 0.17; }
   100% { opacity: 0; }
 }
 
 @keyframes intro-slice-a {
   0% { opacity: 0; }
-  12% { opacity: 0.95; transform: translateX(-14px); }
+  12% { opacity: 0.73; transform: translateX(-11px); }
   26% { opacity: 0; }
-  52% { opacity: 0.75; transform: translateX(18px); }
+  52% { opacity: 0.58; transform: translateX(14px); }
   66% { opacity: 0; }
   100% { opacity: 0; }
 }
 
 @keyframes intro-slice-b {
   0% { opacity: 0; }
-  26% { opacity: 0.85; transform: translateX(10px); }
+  26% { opacity: 0.65; transform: translateX(8px); }
   40% { opacity: 0; }
-  68% { opacity: 0.6; transform: translateX(-15px); }
+  68% { opacity: 0.46; transform: translateX(-11px); }
   82% { opacity: 0; }
   100% { opacity: 0; }
 }
 
 @keyframes intro-slice-c {
   0% { opacity: 0; }
-  38% { opacity: 0.8; transform: translateX(-18px); }
+  38% { opacity: 0.62; transform: translateX(-14px); }
   52% { opacity: 0; }
-  78% { opacity: 0.6; transform: translateX(12px); }
+  78% { opacity: 0.46; transform: translateX(9px); }
   92% { opacity: 0; }
   100% { opacity: 0; }
 }

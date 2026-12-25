@@ -24,21 +24,21 @@ import {
   PHASE_CUTOFFS,
 } from "../scroll-story/heroMotion";
 
-// IDs that live outside the 5 permanent primary navbar items
-const SECONDARY_GROUP_IDS = ["about", "skills", "github", "exploring", "questions", "contact"];
+// IDs that live outside the 3 permanent primary navbar items
+const SECONDARY_GROUP_IDS = ["work", "services", "about", "skills", "github", "exploring", "questions", "contact"];
 const TRACKED_SECTION_IDS = ["contact", "questions", "exploring", "github", "skills", "about", "services", "work", "create", "build"];
 
-// ─── Five permanent primary nav items ────────────────────────────────────────
+// ─── Three permanent primary nav items ───────────────────────────────────────
 const PRIMARY_LINKS = [
-  { id: "hero",     label: "Home",     icon: <Home      size={15} strokeWidth={1.8} />, fx: "glow" },
-  { id: "build",    label: "I BUILD",  icon: <Hammer    size={15} strokeWidth={1.8} />, fx: "pop"  },
-  { id: "create",   label: "I CREATE", icon: <Scissors  size={15} strokeWidth={1.8} />, fx: "wave" },
-  { id: "work",     label: "Work",     icon: <Briefcase size={15} strokeWidth={1.8} />, fx: "pop"  },
-  { id: "services", label: "Services", icon: <Sparkles  size={15} strokeWidth={1.8} />, fx: "glow" },
+  { id: "hero",   label: "Home",     icon: <Home     size={15} strokeWidth={1.8} />, fx: "glow" },
+  { id: "build",  label: "I BUILD",  icon: <Hammer   size={15} strokeWidth={1.8} />, fx: "pop"  },
+  { id: "create", label: "I CREATE", icon: <Scissors size={15} strokeWidth={1.8} />, fx: "wave" },
 ];
 
-// ─── Additional existing portfolio sections ──────────────────────────────────
+// ─── All other existing portfolio sections (shown in dynamic pill & menu) ───
 const SECONDARY_LINKS = [
+  { id: "work",      label: "Work",             icon: Briefcase  },
+  { id: "services",  label: "Services",         icon: Sparkles   },
   { id: "about",     label: "Behind the Scene", icon: User       },
   { id: "skills",    label: "Toolkit",          icon: Wrench     },
   { id: "github",    label: "GitHub",           icon: GitBranch  },
@@ -344,7 +344,6 @@ export default function Navbar() {
     ? -1
     : Math.max(0, PRIMARY_LINKS.findIndex((l) => l.id === activeId));
 
-  const activeItemMeta = ALL_NAV_LINKS.find((l) => l.id === activeId) || PRIMARY_LINKS[0];
   const secondaryActiveMeta = isSecondaryActive
     ? SECONDARY_LINKS.find((l) => l.id === activeId) || null
     : null;
@@ -374,161 +373,129 @@ export default function Navbar() {
     <header className="portfolio-floating-header" role="banner">
       <div className="page-progress" ref={progressRef} aria-hidden="true" />
 
-      {/* ── Desktop & Large Tablet Navbar (> 820px) ── */}
-      {!isMobile ? (
-        <div ref={pillRowRef} className="nav-pill-row" style={wrapperStyle}>
-          {/* Main LiquidNavbar pill (5 permanent primary items) */}
-          <LiquidNavbar
-            items={navItems}
-            active={activeIndex}
-            onChange={handleLiquidChange}
-            tone={tone}
-            accentProgress={accentMix}
-            sound={false}
-          />
+      {/* ── Unified Minimal Floating Navbar: Home | I BUILD | I CREATE | [Active Section] | [Hamburger] ── */}
+      <div
+        ref={(el) => {
+          pillRowRef.current = el;
+          mobileBarRef.current = el;
+        }}
+        className="nav-pill-row"
+        style={wrapperStyle}
+      >
+        {/* Main LiquidNavbar pill (3 permanent primary items: Home, I BUILD, I CREATE) */}
+        <LiquidNavbar
+          items={navItems}
+          active={activeIndex}
+          onChange={handleLiquidChange}
+          tone={tone}
+          accentProgress={accentMix}
+          sound={false}
+        />
 
-          {/* Dynamic current-section pill (shown ONLY when viewing a non-primary section) */}
-          {secondaryActiveMeta && (
-            <div
-              key={secondaryActiveMeta.id}
-              className="nav-context-pill"
-              data-tone={tone}
-              aria-current="location"
-            >
-              <span className="nav-context-dot" aria-hidden="true" />
-              <span>{secondaryActiveMeta.label}</span>
-            </div>
-          )}
-
-          {/* Separate 3-line hamburger button + full-portfolio dropdown */}
-          <div className="nav-more-wrapper" ref={moreRef}>
-            <button
-              ref={menuBtnRef}
-              className={`nav-hamburger-btn${moreOpen ? " nav-hamburger-btn--open" : ""}${isSecondaryActive ? " nav-hamburger-btn--active" : ""}`}
-              data-tone={tone}
-              onClick={() => setMoreOpen((o) => !o)}
-              aria-label={moreOpen ? "Close all sections menu" : "Open all sections menu"}
-              aria-expanded={moreOpen}
-              aria-haspopup="menu"
-              aria-controls="nav-all-sections-menu"
-              type="button"
-            >
-              <span className="nav-hamburger-lines" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-            </button>
-
-            {moreOpen && (
-              <div
-                id="nav-all-sections-menu"
-                className="nav-more-dropdown"
-                data-tone={tone}
-                role="menu"
-                aria-label="All portfolio sections"
-                onKeyDown={handleDropdownKeyDown}
-              >
-                {PRIMARY_LINKS.map((link, idx) => {
-                  const isActive = activeId === link.id;
-                  return (
-                    <button
-                      key={link.id}
-                      ref={(el) => {
-                        dropdownItemRefs.current[idx] = el;
-                      }}
-                      className={`nav-dropdown-item${isActive ? " nav-dropdown-item--active" : ""}`}
-                      onClick={() => {
-                        handleNavigate(link.id);
-                        setMoreOpen(false);
-                      }}
-                      role="menuitem"
-                      aria-current={isActive ? "page" : undefined}
-                      type="button"
-                    >
-                      <span className="nav-dropdown-icon" aria-hidden="true">{link.icon}</span>
-                      <span>{link.label}</span>
-                      {isActive && <span className="nav-dropdown-dot" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-
-                <div className="nav-dropdown-divider" role="separator" aria-hidden="true" />
-
-                {SECONDARY_LINKS.map((link, sIdx) => {
-                  const Icon = link.icon;
-                  const isActive = activeId === link.id;
-                  return (
-                    <button
-                      key={link.id}
-                      ref={(el) => {
-                        dropdownItemRefs.current[PRIMARY_LINKS.length + sIdx] = el;
-                      }}
-                      className={`nav-dropdown-item${isActive ? " nav-dropdown-item--active" : ""}`}
-                      onClick={() => {
-                        handleNavigate(link.id);
-                        setMoreOpen(false);
-                      }}
-                      role="menuitem"
-                      aria-current={isActive ? "page" : undefined}
-                      type="button"
-                    >
-                      <span className="nav-dropdown-icon" aria-hidden="true">
-                        <Icon size={14} strokeWidth={1.8} />
-                      </span>
-                      <span>{link.label}</span>
-                      {link.suffix && <span className="nav-dropdown-suffix">{link.suffix}</span>}
-                      {isActive && !link.suffix && <span className="nav-dropdown-dot" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      ) : (
-        /* ── Mobile & Tablet Navbar (<= 820px) ── */
-        <div ref={mobileBarRef} className="mobile-nav-bar" data-tone={tone} style={wrapperStyle}>
+        {/* Dynamic current-section pill (shown ONLY when viewing a non-primary section) */}
+        {secondaryActiveMeta && (
           <button
             type="button"
-            className="mobile-nav-brand"
-            onClick={(e) => handleNavigate("hero", e)}
-            aria-label="Back to top"
+            key={secondaryActiveMeta.id}
+            className="nav-context-pill"
+            data-tone={tone}
+            aria-current="location"
+            onClick={(e) => handleNavigate(secondaryActiveMeta.id, e)}
           >
-            <span className="mobile-monogram">s<span>·</span>s</span>
-            <span className="mobile-brand-divider" aria-hidden="true">/</span>
-            <span className="mobile-active-chip">
-              {activeItemMeta.label}
+            <span className="nav-context-dot" aria-hidden="true" />
+            <span className="nav-context-label">{secondaryActiveMeta.label}</span>
+          </button>
+        )}
+
+        {/* Separate 3-line hamburger button + full-portfolio menu */}
+        <div className="nav-more-wrapper" ref={moreRef}>
+          <button
+            ref={menuBtnRef}
+            className={`nav-hamburger-btn${isMobile ? " nav-hamburger-btn--mobile" : ""}${(isMobile ? mobileMenuOpen : moreOpen) ? " nav-hamburger-btn--open" : ""}${isSecondaryActive ? " nav-hamburger-btn--active" : ""}`}
+            data-tone={tone}
+            onClick={() => {
+              if (isMobile) setMobileMenuOpen((o) => !o);
+              else setMoreOpen((o) => !o);
+            }}
+            aria-label={(isMobile ? mobileMenuOpen : moreOpen) ? "Close all sections menu" : "Open all sections menu"}
+            aria-expanded={isMobile ? mobileMenuOpen : moreOpen}
+            aria-haspopup="menu"
+            aria-controls={isMobile ? undefined : "nav-all-sections-menu"}
+            type="button"
+          >
+            <span className="nav-hamburger-lines" aria-hidden="true">
+              <i />
+              <i />
+              <i />
             </span>
           </button>
 
-          <div className="mobile-nav-actions">
-            <button
-              type="button"
-              className={`mobile-quick-btn${activeId === "work" ? " mobile-quick-btn--active" : ""}`}
-              onClick={(e) => handleNavigate("work", e)}
-            >
-              <Briefcase size={13} strokeWidth={1.8} />
-              <span>Work</span>
-            </button>
-
-            <button
-              type="button"
-              className={`nav-hamburger-btn nav-hamburger-btn--mobile${mobileMenuOpen ? " nav-hamburger-btn--open" : ""}${isSecondaryActive ? " nav-hamburger-btn--active" : ""}`}
+          {!isMobile && moreOpen && (
+            <div
+              id="nav-all-sections-menu"
+              className="nav-more-dropdown"
               data-tone={tone}
-              onClick={() => setMobileMenuOpen((o) => !o)}
-              aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-              aria-expanded={mobileMenuOpen}
+              role="menu"
+              aria-label="All portfolio sections"
+              onKeyDown={handleDropdownKeyDown}
             >
-              <span className="nav-hamburger-lines" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-            </button>
-          </div>
+              {PRIMARY_LINKS.map((link, idx) => {
+                const isActive = activeId === link.id;
+                return (
+                  <button
+                    key={link.id}
+                    ref={(el) => {
+                      dropdownItemRefs.current[idx] = el;
+                    }}
+                    className={`nav-dropdown-item${isActive ? " nav-dropdown-item--active" : ""}`}
+                    onClick={() => {
+                      handleNavigate(link.id);
+                      setMoreOpen(false);
+                    }}
+                    role="menuitem"
+                    aria-current={isActive ? "page" : undefined}
+                    type="button"
+                  >
+                    <span className="nav-dropdown-icon" aria-hidden="true">{link.icon}</span>
+                    <span>{link.label}</span>
+                    {isActive && <span className="nav-dropdown-dot" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+
+              <div className="nav-dropdown-divider" role="separator" aria-hidden="true" />
+
+              {SECONDARY_LINKS.map((link, sIdx) => {
+                const Icon = link.icon;
+                const isActive = activeId === link.id;
+                return (
+                  <button
+                    key={link.id}
+                    ref={(el) => {
+                      dropdownItemRefs.current[PRIMARY_LINKS.length + sIdx] = el;
+                    }}
+                    className={`nav-dropdown-item${isActive ? " nav-dropdown-item--active" : ""}`}
+                    onClick={() => {
+                      handleNavigate(link.id);
+                      setMoreOpen(false);
+                    }}
+                    role="menuitem"
+                    aria-current={isActive ? "page" : undefined}
+                    type="button"
+                  >
+                    <span className="nav-dropdown-icon" aria-hidden="true">
+                      <Icon size={14} strokeWidth={1.8} />
+                    </span>
+                    <span>{link.label}</span>
+                    {link.suffix && <span className="nav-dropdown-suffix">{link.suffix}</span>}
+                    {isActive && !link.suffix && <span className="nav-dropdown-dot" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* ── Mobile Full Menu Overlay Drawer ── */}
       {mobileMenuOpen && (
@@ -661,6 +628,10 @@ const NAVBAR_CSS = `
           align-items: center;
           gap: 6px;
           max-width: 100%;
+          flex-wrap: nowrap;
+        }
+        .nav-pill-row .nimbus-nav {
+          flex-shrink: 0;
         }
 
         /* ── Dynamic Current-Section Context Pill (only for non-primary sections) ── */
@@ -682,9 +653,26 @@ const NAVBAR_CSS = `
           backdrop-filter: blur(14px) saturate(1.25);
           box-shadow: 0 14px 30px -8px rgba(0,0,0,.55), 0 0 14px color-mix(in srgb, rgba(255,60,172,0.28) calc(var(--accent-mix,1)*100%), rgba(0,0,0,0));
           white-space: nowrap;
-          flex-shrink: 0;
+          flex-shrink: 1;
+          min-width: 0;
+          max-width: 180px;
+          cursor: pointer;
+          transition: background .22s ease, border-color .22s ease, transform .2s ease;
           animation: contextPillIn .24s cubic-bezier(0.16, 1, 0.3, 1) both;
           -webkit-font-smoothing: antialiased;
+        }
+        .nav-context-pill:hover {
+          transform: translateY(-1px);
+          border-color: color-mix(in srgb, rgba(255,60,172,0.85) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.32));
+        }
+        .nav-context-pill:focus-visible {
+          outline: 2px solid #FF3CAC;
+          outline-offset: 2px;
+        }
+        .nav-context-label {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
         .nav-context-pill[data-tone="light"] {
           color: #0B132B;
@@ -703,6 +691,55 @@ const NAVBAR_CSS = `
         @keyframes contextPillIn {
           from { opacity: 0; transform: translateX(-6px) scale(0.94); }
           to   { opacity: 1; transform: translateX(0) scale(1); }
+        }
+        @media (max-width: 820px) {
+          .nav-pill-row {
+            gap: 5px;
+            max-width: calc(100vw - 16px);
+          }
+          .nav-context-pill {
+            height: 32px;
+            padding: 0 10px;
+            gap: 5px;
+            font-size: 11px;
+            max-width: 118px;
+          }
+        }
+        @media (max-width: 540px) {
+          .portfolio-floating-header {
+            padding: 0 8px;
+          }
+          .nav-pill-row {
+            gap: 4px;
+            max-width: calc(100vw - 16px);
+          }
+          .nav-pill-row .nimbus-item {
+            padding: 0 7px;
+            font-size: 11px;
+            gap: 3px;
+          }
+          .nav-context-pill {
+            height: 30px;
+            padding: 0 8px;
+            font-size: 10.5px;
+            max-width: 96px;
+          }
+          .nav-context-dot {
+            width: 5px;
+            height: 5px;
+          }
+        }
+        @media (max-width: 440px) {
+          .nav-pill-row .nv-ico {
+            display: none;
+          }
+          .nav-pill-row .nimbus-item {
+            padding: 0 8px;
+            font-size: 10.5px;
+          }
+          .nav-context-pill {
+            max-width: 86px;
+          }
         }
 
         /* ── Minimal 3-line Hamburger button ── */

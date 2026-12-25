@@ -13,7 +13,7 @@ const PAUSE_END_MS = 480;     // Stage 2 -> Stage 3: dark anticipation pause end
 const GLITCH_START_MS = 800;  // Stage 3 -> Stage 4: real branching lightning hands off into cutout glitch
 const REVEAL_SNAP_MS = 1520;  // Stage 4 -> Stage 5: crisp portrait lock-in (orbits stay hidden until scroll!)
 const SETTLE_END_MS = 1960;   // Overlay fully removed within ~2.0s after loader finishes
-const AUDIO_DISPOSE_MS = 3400; // Allow natural deep thunder decay tail to finish cleanly
+const AUDIO_DISPOSE_MS = 3800; // Allow natural deep thunder decay tail to finish cleanly
 const PILL_HIDE_MS = 4200;
 
 function readLiveVideoScale() {
@@ -49,10 +49,12 @@ export default function CinematicIntro({ loaderDone }) {
   const sequenceStartedRef = useRef(false);
   const completedRef = useRef(false);
   const unlockListenerAttachedRef = useRef(false);
+  const audioDisposeTimerRef = useRef(0);
 
   const [stage, setStage] = useState("dark"); // "dark" | "lightning" | "glitch" | "settle" | "done"
   const [audioStatus, setAudioStatus] = useState("idle"); // "idle" | "ready" | "blocked" | "unavailable" | "hidden"
   const [pillLeaving, setPillLeaving] = useState(false);
+  const [pillHidden, setPillHidden] = useState(false);
 
   const clearTimers = () => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -109,27 +111,60 @@ export default function CinematicIntro({ loaderDone }) {
       setAudioStatus(res === "ready" ? "ready" : res === "unavailable" ? "unavailable" : "blocked");
     });
 
-    const onFirstGesture = () => {
-      if (effectDisposed || completedRef.current || !audioRef.current) return;
-      audioRef.current.unlock().then((res) => {
-        if (effectDisposed || completedRef.current) return;
+    const cleanupUnlockListeners = () => {
+      if (!unlockListenerAttachedRef.current) return;
+      window.removeEventListener("pointerdown", onFirstGesture);
+      window.removeEventListener("touchend", onFirstGesture);
+      window.removeEventListener("click", onFirstGesture);
+      window.removeEventListener("keydown", onFirstGesture);
+      unlockListenerAttachedRef.current = false;
+    };
+
+    const onFirstGesture = (ev) => {
+      // Let the dedicated button handler coordinate its own click cleanly
+      if (ev?.target?.closest?.(".intro-audio-pill")) return;
+      const current = audioRef.current;
+      if (effectDisposed || !current) return;
+      // Synchronous resume inside gesture call stack (required by iOS Safari & strict mobile browsers)
+      current.unlockSync();
+      current.unlock().then((res) => {
+        if (effectDisposed || !audioRef.current) return;
         if (res === "ready") {
           setAudioStatus("ready");
           if (sequenceStartedRef.current && introStartAtRef.current > 0) {
             const elapsedSec = (performance.now() - introStartAtRef.current) / 1000;
             if (elapsedSec < REVEAL_SNAP_MS / 1000) {
               audioRef.current.schedule(elapsedSec);
+              if (elapsedSec > 0.54) {
+                audioRef.current.awaitThunderReady(220).finally(() => {
+                  if (effectDisposed || !audioRef.current) return;
+                  audioRef.current.playThunderOnce();
+                });
+                if (audioDisposeTimerRef.current) {
+                  window.clearTimeout(audioDisposeTimerRef.current);
+                  audioDisposeTimerRef.current = 0;
+                }
+                queueTimer(() => {
+                  audioRef.current?.dispose();
+                  audioRef.current = null;
+                }, 3200);
+              }
             }
           }
-          window.removeEventListener("pointerdown", onFirstGesture);
-          window.removeEventListener("keydown", onFirstGesture);
-          unlockListenerAttachedRef.current = false;
+          setPillLeaving(true);
+          queueTimer(() => {
+            setPillHidden(true);
+            setAudioStatus("hidden");
+          }, 350);
+          cleanupUnlockListeners();
         }
       });
     };
 
     unlockListenerAttachedRef.current = true;
     window.addEventListener("pointerdown", onFirstGesture, { passive: true });
+    window.addEventListener("touchend", onFirstGesture, { passive: true });
+    window.addEventListener("click", onFirstGesture, { passive: true });
     window.addEventListener("keydown", onFirstGesture, { passive: true });
 
     const onResize = () => {
@@ -163,11 +198,7 @@ export default function CinematicIntro({ loaderDone }) {
       delete document.documentElement.dataset.introGlitch;
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onSkipKey);
-      if (unlockListenerAttachedRef.current) {
-        window.removeEventListener("pointerdown", onFirstGesture);
-        window.removeEventListener("keydown", onFirstGesture);
-        unlockListenerAttachedRef.current = false;
-      }
+      cleanupUnlockListeners();
       audio.dispose();
       audioRef.current = null;
     };
@@ -236,17 +267,25 @@ export default function CinematicIntro({ loaderDone }) {
     }, SETTLE_END_MS);
 
     queueTimer(() => {
+      if (audioRef.current && audioRef.current.getState() === "ready") {
+        // Keep context alive for natural thunder tail; dispose only after decay completes
+        return;
+      }
       audioRef.current?.dispose();
       audioRef.current = null;
       setPillLeaving(true);
-      queueTimer(() => setAudioStatus("hidden"), 300);
+      queueTimer(() => {
+        setPillHidden(true);
+        setAudioStatus("hidden");
+      }, 300);
     }, PILL_HIDE_MS);
 
-    queueTimer(() => {
+    audioDisposeTimerRef.current = queueTimer(() => {
       if (audioRef.current && audioRef.current.getState() === "ready") {
         audioRef.current.dispose();
         audioRef.current = null;
       }
+      audioDisposeTimerRef.current = 0;
     }, AUDIO_DISPOSE_MS);
 
     return () => {
@@ -258,26 +297,56 @@ export default function CinematicIntro({ loaderDone }) {
     e.stopPropagation();
     const audio = audioRef.current;
     if (!audio) return;
+    // Call resume synchronously inside the click/tap stack for iOS Safari reliability
+    audio.unlockSync();
     const res = await audio.unlock();
     if (res === "ready") {
       setAudioStatus("ready");
+      await audio.awaitThunderReady(260);
+      if (!audioRef.current || audioRef.current !== audio) return;
       if (sequenceStartedRef.current && introStartAtRef.current > 0) {
         const elapsedSec = (performance.now() - introStartAtRef.current) / 1000;
         if (elapsedSec < REVEAL_SNAP_MS / 1000) {
           audio.schedule(elapsedSec);
+          if (elapsedSec > 0.54) {
+            audio.playThunderOnce();
+          }
         } else {
-          audio.schedule(1.48);
+          audio.playThunderOnce();
         }
+      } else {
+        audio.playThunderOnce();
+      }
+      if (audioDisposeTimerRef.current) {
+        window.clearTimeout(audioDisposeTimerRef.current);
+        audioDisposeTimerRef.current = 0;
       }
       setPillLeaving(true);
-      queueTimer(() => setAudioStatus("hidden"), 350);
+      queueTimer(() => {
+        setPillHidden(true);
+        setAudioStatus("hidden");
+      }, 350);
+      queueTimer(() => {
+        audioRef.current?.dispose();
+        audioRef.current = null;
+      }, 3200);
+    } else {
+      // Fallback: if Web Audio stayed suspended, play the thunder MP3 directly via HTMLAudioElement
+      if (audio.playThunderOnce()) {
+        setAudioStatus("ready");
+        setPillLeaving(true);
+        queueTimer(() => {
+          setPillHidden(true);
+          setAudioStatus("hidden");
+        }, 350);
+      }
     }
   };
 
   if (reduced) return null;
 
   const showOverlay = stage !== "done";
-  const showAudioPill = (audioStatus === "blocked" || pillLeaving) && !completedRef.current;
+  const showAudioPill = (audioStatus === "blocked" || pillLeaving) && !pillHidden;
 
   return (
     <>

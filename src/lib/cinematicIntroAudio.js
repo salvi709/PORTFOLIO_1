@@ -10,6 +10,24 @@ const CUE_TIMES = {
   resolve: 1.48,
 };
 
+const BASE_URL =
+  (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.BASE_URL) || "/";
+const THUNDER_ASSET_URL = `${BASE_URL.endsWith("/") ? BASE_URL : `${BASE_URL}/`}media/lightning-thunder.mp3`;
+const IS_DEV =
+  typeof import.meta !== "undefined" && Boolean(import.meta.env && import.meta.env.DEV);
+
+function logDebug(...args) {
+  if (IS_DEV && typeof console !== "undefined") {
+    console.info("[intro-audio]", ...args);
+  }
+}
+
+function logWarn(...args) {
+  if (typeof console !== "undefined") {
+    console.warn("[intro-audio]", ...args);
+  }
+}
+
 function createNoiseBuffer(ctx, durationSeconds) {
   const sampleRate = ctx.sampleRate;
   const length = Math.max(1, Math.floor(sampleRate * durationSeconds));
@@ -63,10 +81,21 @@ export class CinematicIntroAudio {
     this.noiseBuffer = null;
     this.thunderBuffer = null;
     this.thunderCurve = null;
+    this.thunderRawBytes = null;
+    this.thunderFetchPromise = null;
+    this.thunderAssetBuffer = null;
+    this.thunderLoadPromise = null;
+    this.thunderHtmlAudio = null;
+    this.thunderPlayed = false;
+    this.thunderGain = null;
+    this.iosUnlocked = false;
     this.activeSources = new Set();
     this.scheduled = false;
     this.disposed = false;
     this.state = "idle"; // "idle" | "ready" | "blocked" | "unavailable" | "done"
+
+    // Kick off raw asset prefetch immediately so it downloads during EntryTransition
+    this._prefetchThunderBytes();
   }
 
   _ensureContext() {
@@ -94,18 +123,185 @@ export class CinematicIntroAudio {
       compressor.connect(master);
       master.connect(ctx.destination);
 
+      const thunderGain = ctx.createGain();
+      thunderGain.gain.value = 0.92;
+      thunderGain.connect(ctx.destination);
+
       this.ctx = ctx;
       this.compressor = compressor;
       this.master = master;
+      this.thunderGain = thunderGain;
       this.noiseBuffer = createNoiseBuffer(ctx, 1.4);
       this.thunderBuffer = createThunderNoiseBuffer(ctx, 3.2);
       this.thunderCurve = createSoftClipCurve(2.2);
       this.state = ctx.state === "running" ? "ready" : "blocked";
+      this._preloadThunderAsset(ctx);
       return ctx;
-    } catch {
+    } catch (err) {
+      logWarn("Failed to create AudioContext:", err?.message || err);
       this.state = "unavailable";
       return null;
     }
+  }
+
+  _configureAudioSession() {
+    // Allow Web Audio playback on iOS 17+ even when the hardware silent switch is enabled
+    try {
+      if (typeof navigator !== "undefined" && navigator.audioSession && navigator.audioSession.type !== "playback") {
+        navigator.audioSession.type = "playback";
+      }
+    } catch {
+      // Unsupported browser — ignore
+    }
+  }
+
+  _primeIOSUnlock(ctx) {
+    if (this.iosUnlocked || !ctx || ctx.state !== "running") return;
+    try {
+      const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      this.iosUnlocked = true;
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  _prefetchThunderBytes() {
+    if (
+      this.disposed ||
+      this.thunderRawBytes ||
+      this.thunderFetchPromise ||
+      typeof window === "undefined" ||
+      typeof fetch !== "function"
+    ) {
+      return this.thunderFetchPromise;
+    }
+    this.thunderFetchPromise = fetch(THUNDER_ASSET_URL, { cache: "force-cache" })
+      .then(async (res) => {
+        if (!res.ok) {
+          logWarn(`Thunder asset HTTP ${res.status} for ${THUNDER_ASSET_URL}`);
+          return null;
+        }
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("text/html")) {
+          logWarn(`Thunder asset returned HTML instead of audio (${THUNDER_ASSET_URL})`);
+          return null;
+        }
+        const ab = await res.arrayBuffer();
+        if (!ab || ab.byteLength < 1024) {
+          logWarn(`Thunder asset unexpectedly small (${ab ? ab.byteLength : 0} bytes)`);
+          return null;
+        }
+        if (!this.disposed) {
+          this.thunderRawBytes = ab;
+          logDebug(`Prefetched thunder asset (${ab.byteLength} bytes, type=${ct || "unknown"})`);
+          if (this.ctx) this._preloadThunderAsset(this.ctx);
+        }
+        return ab;
+      })
+      .catch((err) => {
+        logWarn("Thunder asset fetch failed:", err?.message || err);
+        return null;
+      });
+    return this.thunderFetchPromise;
+  }
+
+  _ensureHtmlAudio() {
+    if (this.disposed || typeof Audio === "undefined") return null;
+    if (!this.thunderHtmlAudio) {
+      try {
+        const el = new Audio(THUNDER_ASSET_URL);
+        el.preload = "auto";
+        el.volume = 0.92;
+        el.setAttribute("playsinline", "");
+        this.thunderHtmlAudio = el;
+      } catch (err) {
+        logWarn("Failed to create HTMLAudioElement fallback:", err?.message || err);
+        return null;
+      }
+    }
+    return this.thunderHtmlAudio;
+  }
+
+  _preloadThunderAsset(ctx) {
+    if (
+      this.disposed ||
+      this.thunderAssetBuffer ||
+      this.thunderLoadPromise ||
+      typeof fetch !== "function"
+    ) {
+      return this.thunderLoadPromise;
+    }
+    const bytesPromise = this.thunderRawBytes
+      ? Promise.resolve(this.thunderRawBytes)
+      : this._prefetchThunderBytes();
+    if (!bytesPromise) return null;
+
+    this.thunderLoadPromise = bytesPromise
+      .then((ab) => {
+        if (!ab || this.disposed || !this.ctx || this.ctx !== ctx) return null;
+        return new Promise((resolve) => {
+          const decoded = ctx.decodeAudioData(
+            ab.slice(0),
+            (buf) => resolve(buf),
+            (err) => {
+              logWarn("decodeAudioData failed for thunder asset:", err?.message || err);
+              resolve(null);
+            }
+          );
+          if (decoded && typeof decoded.then === "function") {
+            decoded.then(resolve).catch((err) => {
+              logWarn("decodeAudioData promise rejected:", err?.message || err);
+              resolve(null);
+            });
+          }
+        });
+      })
+      .then((buf) => {
+        if (!this.disposed && this.ctx === ctx && buf) {
+          this.thunderAssetBuffer = buf;
+          logDebug(`Decoded thunder buffer (${buf.duration.toFixed(2)}s, ${buf.numberOfChannels}ch)`);
+        }
+        return buf;
+      })
+      .catch((err) => {
+        logWarn("Thunder decode pipeline failed:", err?.message || err);
+        return null;
+      });
+    return this.thunderLoadPromise;
+  }
+
+  /**
+   * Synchronously trigger AudioContext.resume() inside a user gesture handler
+   * (critical for iOS Safari & strict mobile browsers).
+   */
+  unlockSync() {
+    if (this.disposed || this.state === "done") return this.state;
+    this._configureAudioSession();
+    const ctx = this._ensureContext();
+    if (!ctx) return this.state;
+    this._ensureHtmlAudio();
+
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === "function") {
+          p.catch((err) => logDebug("ctx.resume rejected:", err?.message || err));
+        }
+      } catch (err) {
+        logDebug("ctx.resume threw:", err?.message || err);
+      }
+    }
+
+    if (ctx.state === "running") {
+      this.state = "ready";
+      this._primeIOSUnlock(ctx);
+      this._preloadThunderAsset(ctx);
+    }
+    return this.state;
   }
 
   /**
@@ -114,22 +310,45 @@ export class CinematicIntroAudio {
    */
   async unlock() {
     if (this.disposed || this.state === "done") return this.state;
+    this._configureAudioSession();
     const ctx = this._ensureContext();
     if (!ctx) return this.state;
+    this._ensureHtmlAudio();
 
     if (ctx.state === "running") {
       this.state = "ready";
+      this._primeIOSUnlock(ctx);
+      this._preloadThunderAsset(ctx);
       return "ready";
     }
 
     try {
       await ctx.resume();
-    } catch {
-      // Autoplay blocked — silently fall back without console noise.
+    } catch (err) {
+      logDebug("Autoplay blocked or resume failed:", err?.message || err);
     }
 
     this.state = ctx.state === "running" ? "ready" : "blocked";
+    if (this.state === "ready") {
+      this._primeIOSUnlock(ctx);
+      this._preloadThunderAsset(ctx);
+    }
     return this.state;
+  }
+
+  /**
+   * Wait briefly for thunder asset decoding to complete (used on explicit user tap)
+   * without blocking indefinitely if the network is slow.
+   */
+  async awaitThunderReady(timeoutMs = 260) {
+    if (this.thunderAssetBuffer || this.disposed) return Boolean(this.thunderAssetBuffer);
+    const p = this.ctx ? this._preloadThunderAsset(this.ctx) : this._prefetchThunderBytes();
+    if (!p) return false;
+    await Promise.race([
+      p,
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+    return Boolean(this.thunderAssetBuffer);
   }
 
   getState() {
@@ -153,14 +372,16 @@ export class CinematicIntroAudio {
    * (t = 0 is the start of the 0.5s dark pause right after EntryTransition).
    */
   schedule(elapsedSeconds = 0) {
-    if (this.disposed || this.scheduled) return false;
+    if (this.disposed) return false;
     const ctx = this._ensureContext();
     if (!ctx || ctx.state !== "running" || !this.compressor) {
       this.state = ctx ? "blocked" : "unavailable";
       return false;
     }
+    this._preloadThunderAsset(ctx);
 
     this.state = "ready";
+    if (this.scheduled) return false;
     this.scheduled = true;
     const base = ctx.currentTime + 0.015 - Math.max(0, elapsedSeconds);
     const now = ctx.currentTime;
@@ -314,32 +535,97 @@ export class CinematicIntroAudio {
   }
 
   /**
-   * Dedicated realistic deep lightning & rolling thunder layer mixed cleanly
-   * beneath and around the untouched original audio cues.
+   * Play the dedicated realistic deep lightning & thunder layer once
+   * (used if autoplay was blocked until right after the visual flash).
+   */
+  playThunderOnce() {
+    if (this.disposed || this.thunderPlayed) return false;
+    const ctx = this._ensureContext();
+    if (!ctx || ctx.state !== "running") {
+      // Fallback: if Web Audio is unavailable or still suspended on mobile, try HTMLAudioElement directly
+      return this._playThunderHtmlFallback();
+    }
+    this._triggerDeepThunderLayer(ctx, ctx.currentTime + 0.01);
+    return true;
+  }
+
+  _playThunderHtmlFallback() {
+    if (this.disposed || this.thunderPlayed) return false;
+    const el = this._ensureHtmlAudio();
+    if (!el) return false;
+    this.thunderPlayed = true;
+    try {
+      el.currentTime = 0;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch((err) => {
+          this.thunderPlayed = false;
+          logWarn("HTMLAudioElement playback blocked/failed:", err?.message || err);
+        });
+      }
+      logDebug("Playing thunder via HTMLAudioElement fallback");
+      return true;
+    } catch (err) {
+      this.thunderPlayed = false;
+      logWarn("HTMLAudioElement playback threw:", err?.message || err);
+      return false;
+    }
+  }
+
+  /**
+   * Dedicated realistic deep lightning & rolling thunder layer routed directly
+   * to ctx.destination (bypassing the original compressor so neither squashes
+   * the other, and all untouched original intro cues sound identical).
    */
   _triggerDeepThunderLayer(ctx, t) {
-    const thunderBus = ctx.createGain();
-    thunderBus.gain.setValueAtTime(0.76, t);
-    thunderBus.connect(this.compressor);
+    if (this.thunderPlayed || this.disposed) return;
+    this.thunderPlayed = true;
+    const out = this.thunderGain || ctx.destination;
 
-    // Layer A: Sharp stepped-leader electrical air crack (double micro-transient at t and t+18ms)
+    // Preferred path: peak-normalized stereo lightning + thunder asset (-1.6 dBFS)
+    if (this.thunderAssetBuffer) {
+      const src = this._track(ctx.createBufferSource());
+      src.buffer = this.thunderAssetBuffer;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(1.0, t);
+      src.connect(g);
+      g.connect(out);
+      src.start(t);
+      logDebug("Scheduled decoded thunder asset buffer at", t.toFixed(3));
+      return;
+    }
+
+    // Secondary path: if asset wasn't decoded in time, prefer HTMLAudioElement if it's ready right now
+    if (this.thunderHtmlAudio && this.thunderHtmlAudio.readyState >= 2 && t <= ctx.currentTime + 0.05) {
+      this.thunderPlayed = false;
+      if (this._playThunderHtmlFallback()) return;
+      this.thunderPlayed = true;
+    }
+
+    logDebug("Using procedural thunder fallback (asset buffer not yet decoded)");
+    // Fallback path if asset decode hasn't completed yet: direct-to-destination punchy thunder
+    const thunderBus = ctx.createGain();
+    thunderBus.gain.setValueAtTime(0.88, t);
+    thunderBus.connect(out);
+
+    // Layer A: Sharp stepped-leader electrical air crack (double transient)
     [
-      { offset: 0, peak: 0.44, fStart: 4200, fEnd: 1150, dur: 0.068 },
-      { offset: 0.019, peak: 0.30, fStart: 3100, fEnd: 780, dur: 0.095 },
+      { offset: 0, peak: 0.72, fStart: 4200, fEnd: 1100, dur: 0.072 },
+      { offset: 0.018, peak: 0.50, fStart: 3200, fEnd: 780, dur: 0.098 },
     ].forEach(({ offset, peak, fStart, fEnd, dur }) => {
       const src = this._track(ctx.createBufferSource());
       src.buffer = this.noiseBuffer;
 
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
-      hp.frequency.setValueAtTime(920, t + offset);
+      hp.frequency.setValueAtTime(720, t + offset);
 
       const bp = ctx.createBiquadFilter();
       bp.type = "peaking";
       bp.frequency.setValueAtTime(fStart, t + offset);
       bp.frequency.exponentialRampToValueAtTime(fEnd, t + offset + dur);
-      bp.gain.value = 5.5;
-      bp.Q.value = 1.2;
+      bp.gain.value = 6.0;
+      bp.Q.value = 1.0;
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t + offset);
@@ -354,12 +640,11 @@ export class CinematicIntroAudio {
       src.stop(t + offset + dur + 0.03);
     });
 
-    // Layer B: Stereo atmospheric rolling thunder body with natural contour undulations
+    // Layer B: Stereo rolling thunder body with audible low-mid clarity
     if (this.thunderBuffer) {
       const roll = this._track(ctx.createBufferSource());
       roll.buffer = this.thunderBuffer;
 
-      // Sub-mud guard keeps low end tight & clearly defined
       const subGuard = ctx.createBiquadFilter();
       subGuard.type = "highpass";
       subGuard.frequency.setValueAtTime(36, t);
@@ -367,20 +652,18 @@ export class CinematicIntroAudio {
 
       const lp = ctx.createBiquadFilter();
       lp.type = "lowpass";
-      lp.frequency.setValueAtTime(980, t);
-      lp.frequency.exponentialRampToValueAtTime(340, t + 0.22);
-      lp.frequency.exponentialRampToValueAtTime(165, t + 0.95);
-      lp.frequency.exponentialRampToValueAtTime(78, t + 2.35);
-      lp.Q.value = 1.1;
+      lp.frequency.setValueAtTime(1250, t);
+      lp.frequency.exponentialRampToValueAtTime(420, t + 0.28);
+      lp.frequency.exponentialRampToValueAtTime(210, t + 1.05);
+      lp.frequency.exponentialRampToValueAtTime(98, t + 2.45);
+      lp.Q.value = 1.0;
 
-      // Natural echoing thunder swell envelope (strike -> echo pocket -> roll -> fade)
       const rGain = ctx.createGain();
       rGain.gain.setValueAtTime(0.0001, t);
-      rGain.gain.linearRampToValueAtTime(0.58, t + 0.016);
-      rGain.gain.exponentialRampToValueAtTime(0.32, t + 0.19);
-      rGain.gain.linearRampToValueAtTime(0.46, t + 0.38);
-      rGain.gain.exponentialRampToValueAtTime(0.24, t + 0.82);
-      rGain.gain.linearRampToValueAtTime(0.28, t + 1.05);
+      rGain.gain.linearRampToValueAtTime(0.95, t + 0.014);
+      rGain.gain.exponentialRampToValueAtTime(0.48, t + 0.22);
+      rGain.gain.linearRampToValueAtTime(0.68, t + 0.42);
+      rGain.gain.exponentialRampToValueAtTime(0.28, t + 0.92);
       rGain.gain.exponentialRampToValueAtTime(0.0001, t + 2.55);
 
       roll.connect(subGuard);
@@ -391,36 +674,36 @@ export class CinematicIntroAudio {
       roll.stop(t + 2.65);
     }
 
-    // Layer C: Deep resonant thunder impact (fundamental + warm low-harmonic body for laptop/phone clarity)
+    // Layer C: Deep resonant thunder impact (fundamental + audible second harmonic)
     const sub = this._track(ctx.createOscillator());
     sub.type = "sine";
-    sub.frequency.setValueAtTime(74, t + 0.006);
-    sub.frequency.exponentialRampToValueAtTime(42, t + 0.24);
-    sub.frequency.exponentialRampToValueAtTime(31, t + 1.45);
+    sub.frequency.setValueAtTime(84, t + 0.004);
+    sub.frequency.exponentialRampToValueAtTime(44, t + 0.22);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 1.25);
 
     const harmonic = this._track(ctx.createOscillator());
     harmonic.type = "triangle";
-    harmonic.frequency.setValueAtTime(112, t + 0.006);
-    harmonic.frequency.exponentialRampToValueAtTime(62, t + 0.28);
-    harmonic.frequency.exponentialRampToValueAtTime(46, t + 1.3);
+    harmonic.frequency.setValueAtTime(148, t + 0.004);
+    harmonic.frequency.exponentialRampToValueAtTime(74, t + 0.26);
+    harmonic.frequency.exponentialRampToValueAtTime(52, t + 1.15);
 
     const hFilter = ctx.createBiquadFilter();
     hFilter.type = "lowpass";
-    hFilter.frequency.setValueAtTime(220, t);
-    hFilter.frequency.exponentialRampToValueAtTime(95, t + 1.2);
+    hFilter.frequency.setValueAtTime(320, t);
+    hFilter.frequency.exponentialRampToValueAtTime(130, t + 1.1);
 
     const sumGain = ctx.createGain();
     sumGain.gain.setValueAtTime(0.0001, t);
-    sumGain.gain.linearRampToValueAtTime(0.48, t + 0.018);
-    sumGain.gain.exponentialRampToValueAtTime(0.20, t + 0.42);
-    sumGain.gain.exponentialRampToValueAtTime(0.0001, t + 1.75);
+    sumGain.gain.linearRampToValueAtTime(0.62, t + 0.012);
+    sumGain.gain.exponentialRampToValueAtTime(0.24, t + 0.36);
+    sumGain.gain.exponentialRampToValueAtTime(0.0001, t + 1.55);
 
     const shaper = ctx.createWaveShaper();
     if (this.thunderCurve) shaper.curve = this.thunderCurve;
     shaper.oversample = "2x";
 
     const hTrim = ctx.createGain();
-    hTrim.gain.value = 0.42;
+    hTrim.gain.value = 0.62;
 
     sub.connect(sumGain);
     harmonic.connect(hFilter);
@@ -430,9 +713,9 @@ export class CinematicIntroAudio {
     shaper.connect(thunderBus);
 
     sub.start(t + 0.004);
-    sub.stop(t + 1.82);
+    sub.stop(t + 1.65);
     harmonic.start(t + 0.004);
-    harmonic.stop(t + 1.42);
+    harmonic.stop(t + 1.25);
   }
 
   _triggerGlitchSlice(ctx, t, { dur, freq, pan, vol }) {
@@ -551,9 +834,23 @@ export class CinematicIntroAudio {
     this.ctx = null;
     this.master = null;
     this.compressor = null;
+    this.thunderGain = null;
     this.noiseBuffer = null;
     this.thunderBuffer = null;
     this.thunderCurve = null;
+    if (this.thunderHtmlAudio) {
+      try {
+        this.thunderHtmlAudio.pause();
+        this.thunderHtmlAudio.src = "";
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.thunderHtmlAudio = null;
+    }
+    this.thunderRawBytes = null;
+    this.thunderFetchPromise = null;
+    this.thunderAssetBuffer = null;
+    this.thunderLoadPromise = null;
     if (ctx && ctx.state !== "closed") {
       ctx.close().catch(() => {});
     }

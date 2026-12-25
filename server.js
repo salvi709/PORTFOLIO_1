@@ -61,6 +61,11 @@ const MIME_TYPES = {
   ".woff": "font/woff",
   ".ttf": "font/ttf",
   ".mp4": "video/mp4",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".m4a": "audio/mp4",
+  ".webm": "video/webm",
 };
 
 function getClientIp(req) {
@@ -174,6 +179,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (!fs.existsSync(targetPath) || fs.statSync(targetPath).isDirectory()) {
+    // Never rewrite missing static media/asset URLs to index.html (breaks audio decoding & returns misleading 200 OK)
+    if (pathname.startsWith("/media/") || pathname.startsWith("/assets/")) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Asset not found");
+      return;
+    }
     targetPath = path.join(DIST_DIR, "index.html");
   }
 
@@ -184,9 +195,33 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(targetPath).toLowerCase();
-  res.writeHead(200, {
-    "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-  });
+  const contentType = MIME_TYPES[ext] || "application/octet-stream";
+  const isMedia = ext === ".mp3" || ext === ".wav" || ext === ".ogg" || ext === ".m4a" || ext === ".mp4" || ext === ".webm";
+  const headers = {
+    "Content-Type": contentType,
+  };
+  if (isMedia) {
+    headers["Accept-Ranges"] = "bytes";
+    headers["Cache-Control"] = "public, max-age=86400";
+    const stat = fs.statSync(targetPath);
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(range));
+      if (m) {
+        const start = m[1] ? Number(m[1]) : 0;
+        const end = m[2] ? Math.min(Number(m[2]), stat.size - 1) : stat.size - 1;
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && end < stat.size) {
+          headers["Content-Range"] = `bytes ${start}-${end}/${stat.size}`;
+          headers["Content-Length"] = String(end - start + 1);
+          res.writeHead(206, headers);
+          fs.createReadStream(targetPath, { start, end }).pipe(res);
+          return;
+        }
+      }
+    }
+    headers["Content-Length"] = String(stat.size);
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(targetPath).pipe(res);
 });
 
