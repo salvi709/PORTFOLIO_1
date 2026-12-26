@@ -87,12 +87,15 @@ export default async function handler(req, res) {
   } catch (err) {
     const duration = Date.now() - startTime;
     console.error(`[api] action=${action} error duration=${duration}ms:`, err?.message || "Unknown error");
-    const isAiAction = payload?.action === "improve" || payload?.action === "validate";
+    const isAiAction =
+      payload?.action === "improve" ||
+      payload?.action === "validate" ||
+      payload?.action === "generate_plan";
     return res.status(500).json({
       ok: false,
       ...(isAiAction ? { aiAvailable: false, aiStatus: "error" } : {}),
       error: isAiAction
-        ? "The AI refinement helper encountered an unexpected server error. Please try again or continue editing manually."
+        ? "The AI helper encountered an unexpected server error. Please try again or continue editing manually."
         : "Something went wrong while processing your request. Please try again.",
     });
   }

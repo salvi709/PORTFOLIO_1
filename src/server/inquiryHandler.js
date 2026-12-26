@@ -443,14 +443,23 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
-  // Optionally attach sanitized service proposal directly into message so existing Sheets & Resend integrations receive it seamlessly
+  // Optionally attach sanitized service proposal directly into message so existing Sheets & Resend integrations receive it seamlessly,
+  // while avoiding duplicating it when the visitor's editable message already contains the auto-inserted proposal.
   const validatedPlan =
     data.servicePlan && typeof data.servicePlan === "object"
       ? sanitizeServicePlan(data.servicePlan, rawInquiryType)
       : null;
-  const formattedPlanBlock = validatedPlan
-    ? formatServicePlanForSubmission(validatedPlan, 1400)
-    : "";
+  const messageAlreadyContainsPlan = Boolean(
+    validatedPlan &&
+      (rawMessage.includes("--- SERVICE PROPOSAL") ||
+        (rawMessage.includes(validatedPlan.planName) &&
+          rawMessage.includes("Scope of work:") &&
+          rawMessage.includes("Deliverables:")))
+  );
+  const formattedPlanBlock =
+    validatedPlan && !messageAlreadyContainsPlan
+      ? formatServicePlanForSubmission(validatedPlan, 1400)
+      : "";
   const combinedMessage = formattedPlanBlock
     ? `${rawMessage}\n\n${formattedPlanBlock}`.slice(0, 3000)
     : rawMessage;

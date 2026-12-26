@@ -20,8 +20,9 @@ export const VERIFIED_PRICING_NOTICE =
 const CURRENCY_OR_PRICE_REGEX =
   /(?:[₹$€£¥]\s*\d|\b(?:usd|inr|eur|gbp|rs\.?)\s*\d|\b\d[\d,.\s]*(?:usd|inr|eur|gbp|rs|rupees|dollars|euros|pounds|\/\s*mo(?:nth)?|per\s+month|per\s+hour|\/\s*hr)\b)/i;
 
-const PRIMARY_TIMEOUT_MS = 5500;
-const FALLBACK_TIMEOUT_MS = 5000;
+const PRIMARY_TIMEOUT_MS = 6500;
+const FALLBACK_TIMEOUT_MS = 6500;
+const SINGLE_MODEL_TIMEOUT_MS = 12000;
 const MAX_RETRY_ON_TRANSIENT_MODELS = 1;
 
 const PORTFOLIO_CLASSIFIER_SYSTEM_INSTRUCTION = `You are an inquiry classifier for Sarthak Salvi's portfolio.
@@ -218,13 +219,17 @@ async function runWithModelFallback({
   const primaryModel = sanitizeModelName(configuredModel || DEFAULT_GEMINI_MODEL);
   const modelsToTry = [primaryModel];
 
-  // Only fall back to the verified fast lite alternative on transient 503/timeout when no custom model is pinned
-  if (
-    !configuredModel &&
-    primaryModel !== TRANSIENT_FALLBACK_MODEL &&
-    MAX_RETRY_ON_TRANSIENT_MODELS > 0
-  ) {
-    modelsToTry.push(TRANSIENT_FALLBACK_MODEL);
+  // Honor GEMINI_MODEL as primary; allow one fast fallback only on transient 503/timeout
+  if (MAX_RETRY_ON_TRANSIENT_MODELS > 0) {
+    if (!configuredModel) {
+      if (primaryModel !== TRANSIENT_FALLBACK_MODEL) {
+        modelsToTry.push(TRANSIENT_FALLBACK_MODEL);
+      }
+    } else if (primaryModel !== DEFAULT_GEMINI_MODEL) {
+      modelsToTry.push(DEFAULT_GEMINI_MODEL);
+    } else if (primaryModel !== TRANSIENT_FALLBACK_MODEL) {
+      modelsToTry.push(TRANSIENT_FALLBACK_MODEL);
+    }
   }
 
   const invoke = async (model, timeoutMs) => {
@@ -260,7 +265,12 @@ async function runWithModelFallback({
   for (let i = 0; i < modelsToTry.length; i++) {
     const model = modelsToTry[i];
     const hasNextFallback = i < modelsToTry.length - 1;
-    const timeoutMs = hasNextFallback ? PRIMARY_TIMEOUT_MS : FALLBACK_TIMEOUT_MS;
+    const timeoutMs =
+      modelsToTry.length === 1
+        ? SINGLE_MODEL_TIMEOUT_MS
+        : hasNextFallback
+          ? PRIMARY_TIMEOUT_MS
+          : FALLBACK_TIMEOUT_MS;
     try {
       const response = await invoke(model, timeoutMs);
       return { ok: true, response, model };

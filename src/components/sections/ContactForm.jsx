@@ -34,6 +34,48 @@ const CATEGORY_ICONS = {
   layers: Layers,
 };
 
+function formatPlanAsInquiryMessage(plan, priorNote = "") {
+  if (!plan || typeof plan !== "object") return "";
+  const lines = [];
+  const cleanNote = String(priorNote || "").trim();
+  if (cleanNote) {
+    lines.push(cleanNote, "");
+  }
+  lines.push(
+    `Hi Sarthak, I'm interested in ${plan.serviceType || "your services"} — specifically "${plan.planName}".`,
+    "",
+    plan.projectOverview
+  );
+
+  if (Array.isArray(plan.scopeOfWork) && plan.scopeOfWork.length > 0) {
+    lines.push("", "Scope of work:");
+    plan.scopeOfWork.forEach((item) => lines.push(`- ${item}`));
+  }
+
+  if (Array.isArray(plan.deliverables) && plan.deliverables.length > 0) {
+    lines.push("", "Deliverables:");
+    plan.deliverables.forEach((item) => lines.push(`- ${item}`));
+  }
+
+  lines.push(
+    "",
+    `Engagement structure: ${plan.subscriptionStructure}`,
+    `Suggested timeline: ${plan.recommendedTimeline}`,
+    `Pricing: ${plan.pricing}`
+  );
+
+  if (
+    Array.isArray(plan.additionalRecommendations) &&
+    plan.additionalRecommendations.length > 0
+  ) {
+    lines.push("", "Optional recommendations:");
+    plan.additionalRecommendations.forEach((item) => lines.push(`- ${item}`));
+  }
+
+  const combined = lines.join("\n").trim();
+  return combined.length > 2950 ? `${combined.slice(0, 2947).trim()}...` : combined;
+}
+
 export default function ContactForm() {
   const root = useRef(null);
   const dropdownContainerRef = useRef(null);
@@ -80,6 +122,8 @@ export default function ContactForm() {
   const planAbortRef = useRef(null);
   const planDebounceRef = useRef(null);
   const messageRef = useRef("");
+  const lastAutoMessageRef = useRef("");
+  const hasAutoPlanMessageRef = useRef(false);
   const inFlightRef = useRef(false);
   const isSubmitting = submitState.status === "submitting";
 
@@ -105,6 +149,45 @@ export default function ContactForm() {
     }
   };
 
+  const applyGeneratedPlanToMessage = (plan, { forceOverwrite = false } = {}) => {
+    if (!plan) return;
+    const currentMsg = messageRef.current;
+    const trimmedCurrent = currentMsg.trim();
+    const isAutoMessage =
+      trimmedCurrent.length > 0 && currentMsg === lastAutoMessageRef.current;
+
+    if (!forceOverwrite && trimmedCurrent.length > 0 && !isAutoMessage && !hasAutoPlanMessageRef.current) {
+      // Visitor typed a personal brief before selecting a service — preserve it and attach the generated plan
+      if (trimmedCurrent.includes(plan.planName)) return;
+      const merged = formatPlanAsInquiryMessage(plan, trimmedCurrent);
+      lastAutoMessageRef.current = merged;
+      hasAutoPlanMessageRef.current = true;
+      setFormData((prev) => ({ ...prev, message: merged }));
+      setAiState({
+        status: "idle",
+        feedback: "",
+        suggestion: null,
+        improving: false,
+        showSuggestion: false,
+        lastCheckedMessage: "",
+      });
+      return;
+    }
+
+    const formatted = formatPlanAsInquiryMessage(plan);
+    lastAutoMessageRef.current = formatted;
+    hasAutoPlanMessageRef.current = true;
+    setFormData((prev) => ({ ...prev, message: formatted }));
+    setAiState({
+      status: "idle",
+      feedback: "",
+      suggestion: null,
+      improving: false,
+      showSuggestion: false,
+      lastCheckedMessage: "",
+    });
+  };
+
   const requestServicePlan = (serviceType, { forceRefresh = false } = {}) => {
     if (!serviceType) {
       cancelPendingPlan();
@@ -115,16 +198,30 @@ export default function ContactForm() {
     cancelPendingPlan();
 
     if (!forceRefresh && planCacheRef.current.has(serviceType)) {
+      const cachedPlan = planCacheRef.current.get(serviceType);
       setPlanState({
         status: "ready",
         serviceType,
-        plan: planCacheRef.current.get(serviceType),
+        plan: cachedPlan,
         error: "",
+      });
+      applyGeneratedPlanToMessage(cachedPlan, {
+        forceOverwrite:
+          !messageRef.current.trim() ||
+          messageRef.current === lastAutoMessageRef.current ||
+          hasAutoPlanMessageRef.current,
       });
       return;
     }
 
     const requestId = ++planRequestIdRef.current;
+    const currentDraft = messageRef.current;
+    const contextMessage =
+      currentDraft &&
+      currentDraft !== lastAutoMessageRef.current &&
+      !hasAutoPlanMessageRef.current
+        ? currentDraft
+        : "";
     setPlanState({ status: "loading", serviceType, plan: null, error: "" });
 
     planDebounceRef.current = setTimeout(async () => {
@@ -135,7 +232,7 @@ export default function ContactForm() {
       try {
         const res = await generateServicePlan({
           inquiryType: serviceType,
-          message: messageRef.current,
+          message: contextMessage,
           signal: controller.signal,
         });
 
@@ -148,6 +245,12 @@ export default function ContactForm() {
             serviceType,
             plan: res.plan,
             error: "",
+          });
+          applyGeneratedPlanToMessage(res.plan, {
+            forceOverwrite:
+              forceRefresh ||
+              !contextMessage.trim() ||
+              hasAutoPlanMessageRef.current,
           });
         } else {
           setPlanState({
@@ -188,6 +291,7 @@ export default function ContactForm() {
       plan: updatedPlan,
       error: "",
     }));
+    applyGeneratedPlanToMessage(updatedPlan, { forceOverwrite: true });
   };
 
   const handleChange = (e) => {
@@ -196,6 +300,11 @@ export default function ContactForm() {
 
     if (submitState.status === "error") {
       setSubmitState({ status: "idle", message: "", resultData: null });
+    }
+
+    if (name === "message" && !value.trim()) {
+      hasAutoPlanMessageRef.current = false;
+      lastAutoMessageRef.current = "";
     }
 
     if (name === "message" && aiState.status !== "idle") {
@@ -335,6 +444,7 @@ export default function ContactForm() {
     if (
       msg.length < 5 ||
       msg === aiState.lastCheckedMessage ||
+      (lastAutoMessageRef.current && formData.message === lastAutoMessageRef.current) ||
       aiState.status === "validating"
     ) {
       return;
@@ -523,8 +633,19 @@ export default function ContactForm() {
     });
 
     try {
+      const isUntouchedAutoPlan =
+        planState.status === "ready" &&
+        planState.serviceType === inquiryType &&
+        Boolean(lastAutoMessageRef.current) &&
+        formData.message === lastAutoMessageRef.current;
+
       let currentAiValidation = null;
-      if (aiState.status === "idle" || aiState.lastCheckedMessage !== message) {
+      if (isUntouchedAutoPlan) {
+        currentAiValidation = {
+          classification: "RELEVANT",
+          feedback: "Prepared from the selected service proposal.",
+        };
+      } else if (aiState.status === "idle" || aiState.lastCheckedMessage !== message) {
         const check = await validateDescription({
           message,
           inquiryType,
@@ -587,6 +708,8 @@ export default function ContactForm() {
         };
         cancelPendingPlan();
         planCacheRef.current.clear();
+        lastAutoMessageRef.current = "";
+        hasAutoPlanMessageRef.current = false;
         setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
         setFormData({
           name: "",
@@ -634,6 +757,8 @@ export default function ContactForm() {
   const handleReset = () => {
     cancelPendingPlan();
     planCacheRef.current.clear();
+    lastAutoMessageRef.current = "";
+    hasAutoPlanMessageRef.current = false;
     setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
     setFormData({
       name: "",
