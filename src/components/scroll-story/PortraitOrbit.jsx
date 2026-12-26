@@ -423,6 +423,11 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       orbitScale: 1,
       baseRxMul: 1,
       cleared: true,
+      lastDpr: 0,
+      lastGeoKey: "",
+      heroRect: null,
+      portraitRect: null,
+      rectDirty: true,
     };
 
     let disposed = false;
@@ -466,72 +471,86 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.frameId = window.setTimeout(poll, 5);
     };
 
-    const resize = () => {
+    const syncPortraitGeometry = (forceGeo = false) => {
       const hr = heroEl.getBoundingClientRect();
       const pr = portraitEl.getBoundingClientRect();
+      state.heroRect = hr;
+      state.portraitRect = pr;
+      state.rectDirty = false;
+
       const vw = Math.max(1, Math.round(hr.width));
       const vh = Math.max(1, Math.round(hr.height));
       const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 
-      state.heroWidth = vw;
-      state.heroHeight = vh;
+      const canvasNeedsResize =
+        vw !== state.heroWidth || vh !== state.heroHeight || dpr !== state.lastDpr;
 
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(vw, vh, false);
+      if (canvasNeedsResize) {
+        state.heroWidth = vw;
+        state.heroHeight = vh;
+        state.lastDpr = dpr;
 
-      backCanvas.width = Math.round(vw * dpr);
-      backCanvas.height = Math.round(vh * dpr);
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(vw, vh, false);
 
-      camera.aspect = vw / vh;
-      camera.updateProjectionMatrix();
+        backCanvas.width = Math.round(vw * dpr);
+        backCanvas.height = Math.round(vh * dpr);
 
-      const visH = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) * 0.5);
-      const visW = visH * camera.aspect;
-      state.visH = visH;
-      state.visW = visW;
+        camera.aspect = vw / vh;
+        camera.updateProjectionMatrix();
 
-      // Convert portrait DOM center into exact world-space coordinates on the z = 0 plane
+        const visH = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) * 0.5);
+        const visW = visH * camera.aspect;
+        state.visH = visH;
+        state.visW = visW;
+      }
+
       const px = pr.left - hr.left + pr.width * 0.5;
       const py = pr.top - hr.top + pr.height * 0.5;
-      state.portraitCenterX = (px / vw - 0.5) * visW;
-      state.portraitCenterY = (0.5 - py / vh) * visH;
-      state.portraitW = (pr.width / vw) * visW;
-      state.portraitH = (pr.height / vh) * visH;
+      state.portraitCenterX = (px / vw - 0.5) * state.visW;
+      state.portraitCenterY = (0.5 - py / vh) * state.visH;
+      state.portraitW = (pr.width / vw) * state.visW;
+      state.portraitH = (pr.height / vh) * state.visH;
 
       orbitRoot.position.set(state.portraitCenterX, state.portraitCenterY, 0);
 
-      // Anchor orbital volume directly to the portrait body proportions
       const isCompact = compactMQ.matches;
       const rawScale = state.portraitH / (isCompact ? 2.45 : 3.45);
       state.orbitScale = THREE.MathUtils.clamp(rawScale, 0.52, 1.35);
-      // Keep mobile rings cleanly contained horizontally inside .editorial-hero
       state.baseRxMul = isCompact
-        ? Math.min(1.0, (visW * 0.34) / Math.max(0.01, state.portraitW * 1.15))
+        ? Math.min(1.0, (state.visW * 0.34) / Math.max(0.01, state.portraitW * 1.15))
         : 1.0;
 
-      // Rebuild elliptical hairline guides to match updated portrait dimensions
-      ringTracks.forEach((line, idx) => {
-        const ring = RINGS[idx];
-        const rx = state.portraitW * ring.rx * 1.45 * state.baseRxMul;
-        const rz = rx * (ring.rz / ring.rx);
-        const dropY = state.portraitH * ring.dropY * 0.42;
-        const cosZ = Math.cos(ring.tiltZ);
-        const sinZ = Math.sin(ring.tiltZ);
-        const pos = line.geometry.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          const a = (i / pos.count) * Math.PI * 2;
-          const bx = Math.cos(a) * rx;
-          const by = Math.sin(a) * dropY;
-          const bz = Math.sin(a) * rz;
-          pos.setXYZ(i, bx * cosZ - by * sinZ, bx * sinZ + by * cosZ, bz);
-        }
-        pos.needsUpdate = true;
-        line.position.y = state.portraitH * ring.yOffset;
-      });
+      const geoKey = `${state.portraitW.toFixed(2)}|${state.portraitH.toFixed(2)}|${state.baseRxMul.toFixed(3)}|${isCompact ? 1 : 0}`;
+      if (forceGeo || canvasNeedsResize || geoKey !== state.lastGeoKey) {
+        state.lastGeoKey = geoKey;
+        ringTracks.forEach((line, idx) => {
+          const ring = RINGS[idx];
+          const rx = state.portraitW * ring.rx * 1.45 * state.baseRxMul;
+          const rz = rx * (ring.rz / ring.rx);
+          const dropY = state.portraitH * ring.dropY * 0.42;
+          const cosZ = Math.cos(ring.tiltZ);
+          const sinZ = Math.sin(ring.tiltZ);
+          const pos = line.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            const a = (i / pos.count) * Math.PI * 2;
+            const bx = Math.cos(a) * rx;
+            const by = Math.sin(a) * dropY;
+            const bz = Math.sin(a) * rz;
+            pos.setXYZ(i, bx * cosZ - by * sinZ, bx * sinZ + by * cosZ, bz);
+          }
+          pos.needsUpdate = true;
+          line.position.y = state.portraitH * ring.yOffset;
+        });
+      }
 
       if (reducedMQ.matches) {
         renderStaticReduced();
       }
+    };
+
+    const resize = () => {
+      syncPortraitGeometry(true);
     };
 
     const renderSplitDepthPasses = () => {
@@ -598,9 +617,10 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         state.hoveredIndex = -1;
         return;
       }
-      const hr = heroEl.getBoundingClientRect();
-      _ndc.x = ((state.pointerClientX - hr.left) / hr.width) * 2 - 1;
-      _ndc.y = -(((state.pointerClientY - hr.top) / hr.height) * 2 - 1);
+      const hr = state.rectDirty || !state.heroRect ? heroEl.getBoundingClientRect() : state.heroRect;
+      state.heroRect = hr;
+      _ndc.x = ((state.pointerClientX - hr.left) / Math.max(1, hr.width)) * 2 - 1;
+      _ndc.y = -(((state.pointerClientY - hr.top) / Math.max(1, hr.height)) * 2 - 1);
       _raycaster.setFromCamera(_ndc, camera);
       const hits = _raycaster.intersectObjects(rayTargets, false);
       // Only let visible front-facing (z >= -0.05) cards capture hover so hidden back cards don't hijack cursor
@@ -663,6 +683,10 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         return;
       }
 
+      if (state.rectDirty) {
+        syncPortraitGeometry(false);
+      }
+
       if (state.pointerDirty) {
         state.pointerDirty = false;
         updateHoverRaycast();
@@ -676,10 +700,11 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
 
       const isCompact = compactMQ.matches;
       const expansion = 0.84 + 0.16 * state.fade;
+      const trackOpacity = state.fade * (isCompact ? 0.09 : 0.15);
 
-      ringTracks.forEach((line) => {
-        line.material.opacity = state.fade * (isCompact ? 0.09 : 0.15);
-      });
+      for (let i = 0; i < ringTracks.length; i++) {
+        ringTracks[i].material.opacity = trackOpacity;
+      }
 
       for (let i = 0; i < cardEntries.length; i++) {
         const entry = cardEntries[i];
@@ -812,10 +837,9 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       if (!state.orbitTriggered && scrollTriggerHit && !state.orbitExit) {
         state.orbitTriggered = true;
         state.burstElapsed = 0;
-        resize();
-      }
-      if (state.active || (state.orbitTriggered && !state.orbitExit)) {
-        resize();
+        syncPortraitGeometry(false);
+      } else if (state.active || (state.orbitTriggered && !state.orbitExit)) {
+        state.rectDirty = true;
       }
       ensureLoop();
     };
@@ -834,7 +858,8 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.pointerClientY = event.clientY;
       state.pointerDirty = true;
 
-      const pr = portraitEl.getBoundingClientRect();
+      const pr = state.rectDirty || !state.portraitRect ? portraitEl.getBoundingClientRect() : state.portraitRect;
+      state.portraitRect = pr;
       const insetX = pr.width * 0.16;
       const insetY = pr.height * 0.06;
       state.portraitHovered =
@@ -864,7 +889,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
     const intersectionObserver = new IntersectionObserver(
       (entries) => {
         state.inView = entries[0]?.isIntersecting ?? true;
-        if (state.inView) resize();
+        if (state.inView) state.rectDirty = true;
         ensureLoop();
       },
       { threshold: 0.01 }

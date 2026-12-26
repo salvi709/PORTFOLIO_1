@@ -112,8 +112,10 @@ export default function Navbar() {
       const dist = storyTrigger ? Math.min((storyTrigger.end - storyTrigger.start) * 0.25, 1400) : Math.max(300, vh * 0.5);
       const rawMix = Math.min(1, Math.max(0, y / dist));
       const mixStr = rawMix.toFixed(3);
-      if (pillRowRef.current) pillRowRef.current.style.setProperty("--accent-mix", mixStr);
-      if (mobileBarRef.current) mobileBarRef.current.style.setProperty("--accent-mix", mixStr);
+      if (pillRowRef.current && pillRowRef.current.dataset.lastMix !== mixStr) {
+        pillRowRef.current.dataset.lastMix = mixStr;
+        pillRowRef.current.style.setProperty("--accent-mix", mixStr);
+      }
 
       const quantizedMix = Math.round(rawMix * 25) / 25;
       if (lastQuantizedMixRef.current !== quantizedMix) {
@@ -235,15 +237,19 @@ export default function Navbar() {
     return () => document.removeEventListener("mousedown", onMouseDown);
   }, [moreOpen]);
 
-  // ── Lock body scroll when mobile menu is open ────────────────────────────
+  // ── Reset incompatible open menu state when switching desktop <-> mobile ──
   useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
+    if (isMobile) setMoreOpen(false);
+    else setMobileMenuOpen(false);
+  }, [isMobile]);
+
+  // ── Lock body scroll only while mobile menu is open without clobbering other locks ──
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = prevOverflow;
     };
   }, [mobileMenuOpen]);
 

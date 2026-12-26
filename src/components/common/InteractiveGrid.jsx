@@ -50,6 +50,9 @@ export default function InteractiveGrid() {
     const ripples = [];
     let isMoving = false;
     let activeHold = 0;
+    let lastFadeVisible = true;
+    let lastFadeStart = height + 200;
+    let scrollRaf = 0;
 
     const getFadeBounds = () => {
       if (!aboutEl || !aboutEl.isConnected) {
@@ -90,6 +93,8 @@ export default function InteractiveGrid() {
     const draw = (now) => {
       if (document.hidden) return;
       const fade = getFadeBounds();
+      lastFadeVisible = fade.visible;
+      lastFadeStart = fade.start;
 
       if (!fade.visible) {
         if (canvas.style.visibility !== "hidden") {
@@ -359,7 +364,7 @@ export default function InteractiveGrid() {
 
       if (isMovingMouse || hasActiveRipples || isFading || activeHold > 0) {
         if (!isMovingMouse && !hasActiveRipples && !isFading) activeHold--;
-        else activeHold = 20;
+        else activeHold = 2;
         raf = requestAnimationFrame(animate);
       } else {
         isMoving = false;
@@ -403,7 +408,16 @@ export default function InteractiveGrid() {
     };
 
     const onScroll = () => {
-      schedule();
+      if (scrollRaf || document.hidden) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        if (isMoving) return;
+        const fade = getFadeBounds();
+        const inFadeZone = fade.start < height || lastFadeStart < height;
+        if (fade.visible !== lastFadeVisible || inFadeZone) {
+          draw(performance.now());
+        }
+      });
     };
 
     const onVisibilityChange = () => {
@@ -425,8 +439,11 @@ export default function InteractiveGrid() {
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     const themeObserver = new MutationObserver(() => {
-      isLight = document.documentElement.getAttribute("data-theme") === "light";
-      draw(performance.now());
+      const nextLight = document.documentElement.getAttribute("data-theme") === "light";
+      if (nextLight !== isLight) {
+        isLight = nextLight;
+        draw(performance.now());
+      }
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
@@ -435,6 +452,7 @@ export default function InteractiveGrid() {
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       window.removeEventListener("resize", setSize);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointermove", onPointerMove);

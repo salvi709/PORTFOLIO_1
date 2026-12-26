@@ -40,6 +40,7 @@ export default function useWheelSensitivity() {
         return;
       }
 
+      const LEAF_TAGS = /^(SVG|PATH|G|CIRCLE|RECT|LINE|POLYGON|SPAN|I|B|EM|STRONG|SMALL|IMG|VIDEO|CANVAS|A|BUTTON|P|H[1-6]|LABEL|CODE)$/;
       for (const node of event.composedPath()) {
         if (
           !(node instanceof Element) ||
@@ -55,8 +56,9 @@ export default function useWheelSensitivity() {
           reset();
           return;
         }
+        if (LEAF_TAGS.test(node.tagName) || node instanceof SVGElement) continue;
         if (
-          node.scrollHeight > node.clientHeight &&
+          node.scrollHeight > node.clientHeight + 1 &&
           /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY)
         ) {
           reset();

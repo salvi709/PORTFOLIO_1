@@ -563,12 +563,19 @@ export const LiquidNavbar = React.memo(function LiquidNavbar({
     if (s.raf) return
     s.last = performance.now()
     const tick = (now: number) => {
-      const dt = Math.min((now - s.last) / 1000, 1 / 30)
+      const busy = s.moving || s.rips.length || s.sats.length || s.mouse.s > 0.01
+      const elapsedMs = now - s.last
+      if (!busy && !s.reduce && elapsedMs < 33) {
+        if (s.visible) s.raf = requestAnimationFrame(tick)
+        else s.raf = 0
+        return
+      }
+      const dt = Math.min(elapsedMs / 1000, 1 / 30)
       s.last = now
       step(dt, now)
       draw()
-      const busy = s.moving || s.rips.length || s.sats.length || s.mouse.s > 0.01
-      if (s.visible && (!s.reduce || busy)) s.raf = requestAnimationFrame(tick)
+      const stillBusy = s.moving || s.rips.length || s.sats.length || s.mouse.s > 0.01
+      if (s.visible && (!s.reduce || stillBusy)) s.raf = requestAnimationFrame(tick)
       else s.raf = 0
     }
     s.raf = requestAnimationFrame(tick)

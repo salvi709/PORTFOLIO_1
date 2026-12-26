@@ -56,19 +56,32 @@ export default function ScrollStory() {
   useLayoutEffect(() => {
     const rootNode = root.current, stageNode = stage.current;
     let active = true, refreshFrame = 0;
+    let lastTheme = "";
     const theme = (light) => {
-      document.documentElement.dataset.theme = light ? "light" : "dark";
+      const next = light ? "light" : "dark";
+      if (next !== lastTheme && document.documentElement.dataset.theme !== next) {
+        lastTheme = next;
+        document.documentElement.dataset.theme = next;
+      } else {
+        lastTheme = next;
+      }
     };
     const context = gsap.context(() => {
       if (!cinematic) {
         const hero = rootNode.querySelector(".editorial-hero");
         if (!reduced) {
           const clock = { value: 0 };
+          let prevFloating = "", prevOrbitTrigger = "", prevOrbitExit = "";
           const syncHero = () => {
             videoUpdate.current?.(videoProgress(clock.value));
-            hero.dataset.floating = String(clock.value > 0.8 && clock.value < 4.9);
-            hero.dataset.orbitTrigger = String(clock.value > 0.22 && clock.value < 4.9);
-            hero.dataset.orbitExit = String(clock.value >= 4.9);
+            if (hero) {
+              const floating = String(clock.value > 0.8 && clock.value < 4.9);
+              const orbitTrigger = String(clock.value > 0.22 && clock.value < 4.9);
+              const orbitExit = String(clock.value >= 4.9);
+              if (floating !== prevFloating) { prevFloating = floating; hero.dataset.floating = floating; }
+              if (orbitTrigger !== prevOrbitTrigger) { prevOrbitTrigger = orbitTrigger; hero.dataset.orbitTrigger = orbitTrigger; }
+              if (orbitExit !== prevOrbitExit) { prevOrbitExit = orbitExit; hero.dataset.orbitExit = orbitExit; }
+            }
             theme(clock.value < LIGHT_THEME_END);
           };
           const heroTimeline = gsap.timeline({
@@ -141,19 +154,23 @@ export default function ScrollStory() {
       }
 
       const gallery = stageNode.querySelector(".selected-work");
+      const heroEl = rootNode.querySelector(".editorial-hero");
       const scenes = [...stageNode.querySelectorAll(".scene")];
       const bridgeButtons = [...stageNode.querySelectorAll(".bridge-open")];
       const clock = { value: 0 };
       let previousPhase = "", previousReady = null;
+      let prevFloating = "", prevOrbitTrigger = "", prevOrbitExit = "";
       const sync = () => {
         const elapsed = master.current?.time() || 0;
         const time = elapsed - HERO_OFFSET;
         videoUpdate.current?.(videoProgress(elapsed));
-        const heroEl = rootNode.querySelector(".editorial-hero");
         if (heroEl) {
-          heroEl.dataset.floating = String(elapsed > 0.8 && elapsed < 4.9);
-          heroEl.dataset.orbitTrigger = String(elapsed > 0.22 && elapsed < 4.9);
-          heroEl.dataset.orbitExit = String(elapsed >= 4.9);
+          const floating = String(elapsed > 0.8 && elapsed < 4.9);
+          const orbitTrigger = String(elapsed > 0.22 && elapsed < 4.9);
+          const orbitExit = String(elapsed >= 4.9);
+          if (floating !== prevFloating) { prevFloating = floating; heroEl.dataset.floating = floating; }
+          if (orbitTrigger !== prevOrbitTrigger) { prevOrbitTrigger = orbitTrigger; heroEl.dataset.orbitTrigger = orbitTrigger; }
+          if (orbitExit !== prevOrbitExit) { prevOrbitExit = orbitExit; heroEl.dataset.orbitExit = orbitExit; }
         }
         theme(elapsed < LIGHT_THEME_END);
         wheelProgress.current = clock.value;
@@ -367,22 +384,26 @@ export default function ScrollStory() {
 
     document.addEventListener("click", onWorkLink);
     const refresh = () => {
+      refreshFrame = 0;
       if (active) {
         ScrollTrigger.refresh();
         if (location.hash === "#work" && cinematic && scrollY < 2) navigateGallery();
       }
     };
+    const scheduleRefresh = () => {
+      if (active && !refreshFrame) refreshFrame = requestAnimationFrame(refresh);
+    };
     document.fonts.ready.then(() => {
-      if (active) refreshFrame = requestAnimationFrame(refresh);
+      if (active) scheduleRefresh();
     });
-    rootNode.addEventListener("load", refresh, true);
-    rootNode.addEventListener("loadedmetadata", refresh, true);
+    rootNode.addEventListener("load", scheduleRefresh, true);
+    rootNode.addEventListener("loadedmetadata", scheduleRefresh, true);
     return () => {
       active = false;
       cancelAnimationFrame(refreshFrame);
       document.removeEventListener("click", onWorkLink);
-      rootNode.removeEventListener("load", refresh, true);
-      rootNode.removeEventListener("loadedmetadata", refresh, true);
+      rootNode.removeEventListener("load", scheduleRefresh, true);
+      rootNode.removeEventListener("loadedmetadata", scheduleRefresh, true);
       context.revert();
       master.current = null;
       delete document.documentElement.dataset.theme;

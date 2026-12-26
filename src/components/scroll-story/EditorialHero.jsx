@@ -24,10 +24,25 @@ export default function EditorialHero({ videoController }) {
 
     const fragments = Array.from(el.querySelectorAll(".hero-fragment .fragment-surface"));
     const transforms = new Array(fragments.length);
+    let fragCenters = [];
+    let rectsDirty = true;
+
+    const refreshRects = () => {
+      fragCenters = fragments.map((frag) => {
+        const r = frag.getBoundingClientRect();
+        return { cx: r.left + r.width * 0.5, cy: r.top + r.height * 0.5 };
+      });
+      rectsDirty = false;
+    };
 
     const onResize = () => {
       viewW = window.innerWidth || 1;
       viewH = window.innerHeight || 1;
+      rectsDirty = true;
+    };
+
+    const onScroll = () => {
+      rectsDirty = true;
     };
 
     const update = () => {
@@ -35,14 +50,16 @@ export default function EditorialHero({ videoController }) {
       currentX += (targetX - currentX) * 0.08;
       currentY += (targetY - currentY) * 0.08;
 
-      // Batch all DOM measurements before writing styles
       if (pointerActive && fragments.length) {
+        if (rectsDirty || fragCenters.length !== fragments.length) {
+          refreshRects();
+        }
         const tx = (currentX * 0.6).toFixed(2);
         const ty = (currentY * 0.6).toFixed(2);
         for (let i = 0; i < fragments.length; i++) {
-          const rect = fragments[i].getBoundingClientRect();
-          const distX = pointerX - (rect.left + rect.width * 0.5);
-          const distY = pointerY - (rect.top + rect.height * 0.5);
+          const { cx, cy } = fragCenters[i];
+          const distX = pointerX - cx;
+          const distY = pointerY - cy;
           const dist = Math.hypot(distX, distY);
           if (dist < 260) {
             const power = 1 - dist / 260;
@@ -92,6 +109,7 @@ export default function EditorialHero({ videoController }) {
     };
 
     window.addEventListener("resize", onResize, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("pointermove", move, { passive: true });
     el.addEventListener("pointerleave", reset);
     query.addEventListener("change", reset);
@@ -99,6 +117,7 @@ export default function EditorialHero({ videoController }) {
     return () => {
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerleave", reset);
       query.removeEventListener("change", reset);

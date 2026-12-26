@@ -11,11 +11,18 @@ export default function CustomCursor() {
     if (!enabled) return;
     let frame = 0,
       x = 0,
-      y = 0;
+      y = 0,
+      lastLink = false;
     const move = (e) => {
       x = e.clientX;
       y = e.clientY;
-      if (ref.current) ref.current.dataset.link = String(Boolean(e.target.closest("a,button")));
+      if (ref.current) {
+        const isLink = Boolean(e.target instanceof Element && e.target.closest("a,button"));
+        if (isLink !== lastLink) {
+          lastLink = isLink;
+          ref.current.dataset.link = String(isLink);
+        }
+      }
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;

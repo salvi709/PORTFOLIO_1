@@ -182,6 +182,7 @@ export default function CinematicIntro({ loaderDone }) {
         document.body.style.overflow = "";
         completedRef.current = true;
         audioRef.current?.dispose();
+        audioRef.current = null;
         setStage("done");
         setAudioStatus("hidden");
       }

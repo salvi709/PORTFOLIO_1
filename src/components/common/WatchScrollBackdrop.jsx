@@ -72,6 +72,8 @@ export default function WatchScrollBackdrop() {
     let isUnlockingDecoder = false;
     let resizeRefreshTimer = 0;
     let lastMainHeight = 0;
+    let pendingSeekRaf = 0;
+    let lastVisible = null;
 
     const state = {
       time: 0,
@@ -102,8 +104,11 @@ export default function WatchScrollBackdrop() {
       if (isDisposed) return;
 
       const visible = state.opacity > 0.002;
-      layerEl.style.opacity = visible ? "1" : "0";
-      layerEl.style.visibility = visible ? "visible" : "hidden";
+      if (visible !== lastVisible) {
+        lastVisible = visible;
+        layerEl.style.opacity = visible ? "1" : "0";
+        layerEl.style.visibility = visible ? "visible" : "hidden";
+      }
       layerEl.style.setProperty("--watch-progress-opacity", state.opacity.toFixed(4));
       layerEl.style.setProperty("--watch-scale", state.scale.toFixed(4));
       layerEl.style.setProperty("--watch-shift-y", `${state.shiftY.toFixed(2)}px`);
@@ -114,13 +119,19 @@ export default function WatchScrollBackdrop() {
     };
 
     const handleSeeked = () => {
-      if (isDisposed || !videoEl) return;
-      if (Math.abs(videoEl.currentTime - latestTargetTime) > 0.015) {
-        try {
-          videoEl.currentTime = latestTargetTime;
-        } catch {
-          // No-op
-        }
+      if (isDisposed || !videoEl || !lastVisible || pendingSeekRaf) return;
+      if (Math.abs(videoEl.currentTime - latestTargetTime) > 0.025) {
+        pendingSeekRaf = requestAnimationFrame(() => {
+          pendingSeekRaf = 0;
+          if (isDisposed || !videoEl || videoEl.seeking || !lastVisible) return;
+          if (Math.abs(videoEl.currentTime - latestTargetTime) > 0.025) {
+            try {
+              videoEl.currentTime = latestTargetTime;
+            } catch {
+              // No-op
+            }
+          }
+        });
       }
     };
 
@@ -351,6 +362,7 @@ export default function WatchScrollBackdrop() {
 
     return () => {
       isDisposed = true;
+      if (pendingSeekRaf) cancelAnimationFrame(pendingSeekRaf);
       window.clearTimeout(resizeRefreshTimer);
       mainResizeObserver?.disconnect();
       videoEl.removeEventListener("loadedmetadata", onLoadedMetadata);
