@@ -6,11 +6,11 @@ import {
 } from "./emailService.js";
 import {
   formatServicePlanForSubmission,
-  generateServicePlanWithGemini,
-  improveInquiryWithGemini,
+  generateServicePlanWithGroq,
+  improveInquiryWithGroq,
   sanitizeServicePlan,
-  validateInquiryWithGemini,
-} from "./geminiService.js";
+  validateInquiryWithGroq,
+} from "./groqService.js";
 import {
   getGoogleSheetsConfigDiagnostics,
   saveInquiryToGoogleSheets,
@@ -240,9 +240,9 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
       };
     }
 
-    const aiResult = await validateInquiryWithGemini(
+    const aiResult = await validateInquiryWithGroq(
       { message, projectType },
-      { env, generateContent: options.geminiGenerateContent }
+      { env, fetchImpl: options.groqFetchImpl }
     );
 
     if (aiResult.ok) {
@@ -292,9 +292,9 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
       };
     }
 
-    const aiResult = await improveInquiryWithGemini(
+    const aiResult = await improveInquiryWithGroq(
       { message, projectType },
-      { env, generateContent: options.geminiGenerateContent }
+      { env, fetchImpl: options.groqFetchImpl }
     );
 
     if (!aiResult.ok) {
@@ -332,9 +332,9 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     }
 
     const message = decodeAndCleanInput(data.message).slice(0, 600);
-    const aiResult = await generateServicePlanWithGemini(
+    const aiResult = await generateServicePlanWithGroq(
       { inquiryType: inquiryTypeCheck.value, message },
-      { env, generateContent: options.geminiGenerateContent }
+      { env, fetchImpl: options.groqFetchImpl }
     );
 
     if (!aiResult.ok) {

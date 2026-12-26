@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback } from "react";
 import { LiquidNavbar } from "@/components/ui/liquid-glass-navbar";
 import {
   Home,
@@ -67,6 +67,7 @@ export default function Navbar() {
   const dropdownItemRefs = useRef([]);
   const navLockRef = useRef(false);
   const navTimeoutRef = useRef(null);
+  const mobileNavRafRef = useRef(0);
   const frameRef = useRef(0);
   const lastQuantizedMixRef = useRef(0);
   const toneRef = useRef("dark");
@@ -198,6 +199,7 @@ export default function Navbar() {
       window.removeEventListener("resize", onScroll);
       themeObserver.disconnect();
       if (navTimeoutRef.current) clearTimeout(navTimeoutRef.current);
+      if (mobileNavRafRef.current) cancelAnimationFrame(mobileNavRafRef.current);
     };
   }, []);
 
@@ -244,7 +246,7 @@ export default function Navbar() {
   }, [isMobile]);
 
   // ── Lock body scroll only while mobile menu is open without clobbering other locks ──
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!mobileMenuOpen) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -256,6 +258,56 @@ export default function Navbar() {
   // ── Navigation handler ───────────────────────────────────────────────────
   const handleNavigate = useCallback((id, e) => {
     if (e?.preventDefault) e.preventDefault();
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth";
+    const navOffset = window.innerWidth <= 820 ? 65 : 75;
+
+    if (id === "contact") {
+      const contactEl = document.getElementById("contact");
+      if (!contactEl) return;
+
+      const headingEl = contactEl.querySelector(".section-heading") || contactEl;
+      const headerBottom = pillRowRef.current?.getBoundingClientRect().bottom || 0;
+      const clearance = headerBottom > 0 ? Math.ceil(headerBottom + 24) : navOffset;
+      const maxScroll = Math.max(
+        0,
+        (document.scrollingElement || document.documentElement).scrollHeight - window.innerHeight
+      );
+      const targetY = Math.max(
+        0,
+        Math.min(maxScroll, headingEl.getBoundingClientRect().top + window.scrollY - clearance)
+      );
+
+      const contactRect = contactEl.getBoundingClientRect();
+      const alreadyAtContact =
+        Math.abs(window.scrollY - targetY) <= 48 ||
+        (activeIdRef.current === "contact" &&
+          contactRect.top <= clearance + 80 &&
+          contactRect.bottom >= Math.min(window.innerHeight * 0.45, 320));
+
+      activeIdRef.current = "contact";
+      setActiveId("contact");
+
+      if (alreadyAtContact) {
+        if (window.location.hash !== "#contact") {
+          history.replaceState(null, "", "#contact");
+        }
+        return;
+      }
+
+      navLockRef.current = true;
+      if (navTimeoutRef.current) clearTimeout(navTimeoutRef.current);
+      navTimeoutRef.current = setTimeout(() => {
+        navLockRef.current = false;
+      }, 1500);
+      window.scrollTo({ top: targetY, behavior });
+      if (window.location.hash !== "#contact") {
+        history.pushState(null, "", "#contact");
+      }
+      return;
+    }
+
     activeIdRef.current = id;
     setActiveId(id);
 
@@ -265,10 +317,8 @@ export default function Navbar() {
       navLockRef.current = false;
     }, 1200);
 
-    const navOffset = window.innerWidth <= 820 ? 65 : 75;
-
     if (id === "hero") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior });
       history.pushState(null, "", "#hero");
       return;
     }
@@ -543,8 +593,13 @@ export default function Navbar() {
                         type="button"
                         className={`mobile-drawer-item${isActive ? " mobile-drawer-item--active" : ""}`}
                         onClick={(e) => {
-                          handleNavigate(link.id, e);
+                          e.preventDefault();
                           setMobileMenuOpen(false);
+                          if (mobileNavRafRef.current) cancelAnimationFrame(mobileNavRafRef.current);
+                          mobileNavRafRef.current = requestAnimationFrame(() => {
+                            mobileNavRafRef.current = 0;
+                            handleNavigate(link.id);
+                          });
                         }}
                       >
                         <span className="mobile-drawer-item-icon">{link.icon}</span>
@@ -569,8 +624,13 @@ export default function Navbar() {
                         type="button"
                         className={`mobile-drawer-item${isActive ? " mobile-drawer-item--active" : ""}`}
                         onClick={(e) => {
-                          handleNavigate(link.id, e);
+                          e.preventDefault();
                           setMobileMenuOpen(false);
+                          if (mobileNavRafRef.current) cancelAnimationFrame(mobileNavRafRef.current);
+                          mobileNavRafRef.current = requestAnimationFrame(() => {
+                            mobileNavRafRef.current = 0;
+                            handleNavigate(link.id);
+                          });
                         }}
                       >
                         <span className="mobile-drawer-item-icon">

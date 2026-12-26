@@ -1,4 +1,5 @@
 import { processInquiryPayload } from "../src/server/inquiryHandler.js";
+import { getGeminiConfigDiagnostics } from "../src/server/geminiService.js";
 
 const MAX_BODY_BYTES = 32 * 1024;
 
@@ -30,16 +31,7 @@ function readRawBody(req) {
 
 export default async function handler(req, res) {
   const startTime = Date.now();
-  const action = req.body?.action || "unknown";
-  
-  // Log env var presence (never values)
-  const envCheck = {
-    gemini: !!process.env.GEMINI_API_KEY,
-    sheets: !!(process.env.GOOGLE_APPS_SCRIPT_URL || process.env.GOOGLE_SHEETS_SPREADSHEET_ID),
-    resend: !!process.env.RESEND_API_KEY,
-  };
-  console.log(`[api] action=${action} env=${JSON.stringify(envCheck)}`);
-  
+
   if (req.method === "OPTIONS") {
     return res.status(204).end();
   }
@@ -79,10 +71,22 @@ export default async function handler(req, res) {
     }
   }
 
+  const action = String(payload?.action || "submit");
+  const geminiDiag = getGeminiConfigDiagnostics(process.env);
+  const envCheck = {
+    gemini: geminiDiag.configured,
+    geminiKeyStatus: geminiDiag.keyStatus,
+    geminiModel: geminiDiag.configuredModel || geminiDiag.primaryModel,
+    sheets: !!(process.env.GOOGLE_APPS_SCRIPT_URL || process.env.GOOGLE_SHEETS_SPREADSHEET_ID),
+    resend: !!process.env.RESEND_API_KEY,
+  };
+  console.log(`[api] action=${action} env=${JSON.stringify(envCheck)}`);
+
   try {
     const result = await processInquiryPayload(payload || {}, getClientIp(req));
     const duration = Date.now() - startTime;
-    console.log(`[api] action=${action} status=${result.status} duration=${duration}ms`);
+    const aiStatus = result.body?.aiStatus ? ` aiStatus=${result.body.aiStatus}` : "";
+    console.log(`[api] action=${action} status=${result.status}${aiStatus} duration=${duration}ms`);
     return res.status(result.status).json(result.body);
   } catch (err) {
     const duration = Date.now() - startTime;

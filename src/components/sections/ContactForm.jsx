@@ -248,9 +248,7 @@ export default function ContactForm() {
           });
           applyGeneratedPlanToMessage(res.plan, {
             forceOverwrite:
-              forceRefresh ||
-              !contextMessage.trim() ||
-              hasAutoPlanMessageRef.current,
+              !contextMessage.trim() || hasAutoPlanMessageRef.current,
           });
         } else {
           setPlanState({

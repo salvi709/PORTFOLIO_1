@@ -20,7 +20,7 @@ export const VERIFIED_PRICING_NOTICE =
 const CURRENCY_OR_PRICE_REGEX =
   /(?:[₹$€£¥]\s*\d|\b(?:usd|inr|eur|gbp|rs\.?)\s*\d|\b\d[\d,.\s]*(?:usd|inr|eur|gbp|rs|rupees|dollars|euros|pounds|\/\s*mo(?:nth)?|per\s+month|per\s+hour|\/\s*hr)\b)/i;
 
-const PRIMARY_TIMEOUT_MS = 6500;
+const PRIMARY_TIMEOUT_MS = 5500;
 const FALLBACK_TIMEOUT_MS = 6500;
 const SINGLE_MODEL_TIMEOUT_MS = 12000;
 const MAX_RETRY_ON_TRANSIENT_MODELS = 1;
@@ -196,11 +196,12 @@ export function classifyGeminiError(err) {
   };
 }
 
-function logAiEvent(action, model, outcome, detail = "") {
+function logAiEvent(action, model, outcome, detail = "", durationMs = null) {
   const safeDetail = String(detail || "")
     .replace(/[\r\n]+/g, " ")
     .slice(0, 80);
-  const line = `[ai] action=${action} model=${model} status=${outcome}${safeDetail ? ` code=${safeDetail}` : ""}`;
+  const timing = Number.isFinite(durationMs) ? ` duration=${Math.round(durationMs)}ms` : "";
+  const line = `[ai] action=${action} model=${model} status=${outcome}${safeDetail ? ` code=${safeDetail}` : ""}${timing}`;
   if (outcome === "ok") {
     console.info(line);
   } else {
@@ -271,13 +272,14 @@ async function runWithModelFallback({
         : hasNextFallback
           ? PRIMARY_TIMEOUT_MS
           : FALLBACK_TIMEOUT_MS;
+    const attemptStart = Date.now();
     try {
       const response = await invoke(model, timeoutMs);
-      return { ok: true, response, model };
+      return { ok: true, response, model, durationMs: Date.now() - attemptStart };
     } catch (err) {
       const info = classifyGeminiError(err);
       lastInfo = info;
-      logAiEvent(action, model, info.aiStatus, info.code);
+      logAiEvent(action, model, info.aiStatus, info.code, Date.now() - attemptStart);
       const canFallback =
         hasNextFallback && (info.retryable || info.aiStatus === "timeout");
       if (!canFallback) {
@@ -312,6 +314,35 @@ function readGeminiApiKey(env = process.env) {
 
 export function isGeminiConfigured(env = process.env) {
   return Boolean(readGeminiApiKey(env).key);
+}
+
+export function getGeminiConfigDiagnostics(env = process.env) {
+  const { key, reason } = readGeminiApiKey(env);
+  const rawKey = String(env?.GEMINI_API_KEY || "").trim();
+  const configuredModel = String(env?.GEMINI_MODEL || "").trim();
+  const primaryModel = sanitizeModelName(configuredModel || DEFAULT_GEMINI_MODEL);
+  let fallbackModel = null;
+  if (MAX_RETRY_ON_TRANSIENT_MODELS > 0) {
+    if (!configuredModel) {
+      fallbackModel = primaryModel !== TRANSIENT_FALLBACK_MODEL ? TRANSIENT_FALLBACK_MODEL : null;
+    } else if (primaryModel !== DEFAULT_GEMINI_MODEL) {
+      fallbackModel = DEFAULT_GEMINI_MODEL;
+    } else if (primaryModel !== TRANSIENT_FALLBACK_MODEL) {
+      fallbackModel = TRANSIENT_FALLBACK_MODEL;
+    }
+  }
+  return {
+    configured: Boolean(key),
+    keyStatus: key
+      ? "configured"
+      : reason === "PLACEHOLDER_API_KEY"
+        ? "placeholder"
+        : "missing",
+    keyLength: rawKey.length,
+    configuredModel: configuredModel || null,
+    primaryModel,
+    fallbackModel,
+  };
 }
 
 export async function validateInquiryWithGemini(
@@ -764,7 +795,7 @@ export async function generateServicePlanWithGemini(
     };
   }
 
-  logAiEvent("generate_plan", result.model, "ok");
+  logAiEvent("generate_plan", result.model, "ok", "", result.durationMs);
   return {
     ok: true,
     aiAvailable: true,

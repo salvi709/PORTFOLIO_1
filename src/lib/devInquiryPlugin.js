@@ -1,4 +1,5 @@
 import { processInquiryPayload } from "../server/inquiryHandler.js";
+import { getGroqConfigDiagnostics } from "../server/groqService.js";
 import { fetchGithubActivity } from "../server/githubHandler.js";
 import { profileConfig } from "../config/profileConfig.js";
 import fs from "fs";
@@ -7,29 +8,59 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 32 * 1024;
+const PLACEHOLDER_VALUE_REGEX =
+  /^(my_gemini_api_key|gemini_api_key|your_?gemini_?api_?key(_here)?|my_groq_api_key|groq_api_key|your_?groq_?api_?key(_here)?|your_?api_?key(_here)?|paste_?.*|placeholder|replace_?.*)$/i;
 
-// Load .env file for dev server (Vite doesn't expose non-VITE_ vars to plugins)
+function unquoteEnvValue(raw) {
+  let val = String(raw || "").trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
+function isMissingOrPlaceholder(raw) {
+  const val = unquoteEnvValue(raw);
+  return !val || PLACEHOLDER_VALUE_REGEX.test(val);
+}
+
+// Load local .env files for Vite dev/preview server (Vite doesn't expose non-VITE_ vars to plugins)
 function loadEnvFile() {
-  const envPath = path.resolve(__dirname, "../../.env");
-  if (!fs.existsSync(envPath)) return;
-  
-  try {
-    const content = fs.readFileSync(envPath, "utf8");
-    for (const rawLine of content.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("#")) continue;
-      const eqIdx = line.indexOf("=");
-      if (eqIdx <= 0) continue;
-      const key = line.slice(0, eqIdx).trim();
-      if (!key || process.env[key] !== undefined) continue;
-      let val = line.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
+  const candidates = [
+    ".env.development.local",
+    ".env.local",
+    ".env.development",
+    ".env",
+  ];
+  const rootDir = path.resolve(__dirname, "../..");
+
+  for (const filename of candidates) {
+    const envPath = path.join(rootDir, filename);
+    if (!fs.existsSync(envPath)) continue;
+
+    try {
+      const content = fs.readFileSync(envPath, "utf8");
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eqIdx = line.indexOf("=");
+        if (eqIdx <= 0) continue;
+        const key = line.slice(0, eqIdx).replace(/^export\s+/, "").trim();
+        if (!key) continue;
+        const val = unquoteEnvValue(line.slice(eqIdx + 1));
+        const existing = process.env[key];
+        const canSet =
+          existing === undefined ||
+          (isMissingOrPlaceholder(existing) && !isMissingOrPlaceholder(val));
+        if (!canSet) continue;
+        process.env[key] = val;
       }
-      process.env[key] = val;
+    } catch {
+      // Ignore unreadable env files - platform-injected env vars remain authoritative
     }
-  } catch {
-    // Ignore errors - production deployment doesn't need this
   }
 }
 
@@ -76,6 +107,7 @@ function handleInquiryRequest(req, res) {
 
   req.on("end", async () => {
     if (aborted) return;
+    const startTime = Date.now();
     try {
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       let parsed;
@@ -92,7 +124,24 @@ function handleInquiryRequest(req, res) {
           }
         }
       }
+      const action = String(parsed?.action || "submit");
+      if (action === "generate_plan" || action === "validate" || action === "improve") {
+        const groqDiag = getGroqConfigDiagnostics(process.env);
+        console.log(
+          `[dev-api] action=${action} env=${JSON.stringify({
+            groq: groqDiag.configured,
+            groqKeyStatus: groqDiag.keyStatus,
+            groqModel: groqDiag.configuredModel || groqDiag.primaryModel,
+          })}`
+        );
+      }
       const result = await processInquiryPayload(parsed, getClientIp(req));
+      if (action === "generate_plan" || action === "validate" || action === "improve") {
+        const aiStatus = result.body?.aiStatus ? ` aiStatus=${result.body.aiStatus}` : "";
+        console.log(
+          `[dev-api] action=${action} status=${result.status}${aiStatus} duration=${Date.now() - startTime}ms`
+        );
+      }
       res.statusCode = result.status;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(result.body));

@@ -72,6 +72,10 @@ async function postToEndpoint(
         } else {
           msg = fallbackMessage;
         }
+      } else if (isAiAction) {
+        console.warn(
+          `[contact-api] action=${payload?.action || "unknown"} status=${res.status} aiStatus=${parsed?.aiStatus || "error"}`
+        );
       }
       const err = new Error(msg);
       err.status = res.status;
