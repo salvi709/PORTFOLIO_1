@@ -553,6 +553,21 @@ export default function Navbar() {
         </div>
       </div>
 
+      {/* ── Always-visible Floating Top-Right CONTACT Pill ── */}
+      <a
+        href="#contact"
+        className={`nav-floating-contact-btn${activeId === "contact" ? " nav-floating-contact-btn--active" : ""}`}
+        data-tone={tone}
+        style={wrapperStyle}
+        aria-current={activeId === "contact" ? "location" : undefined}
+        aria-label="Jump to Contact section"
+        onClick={(e) => handleNavigate("contact", e)}
+      >
+        <Mail size={13} strokeWidth={2} className="nav-floating-contact-icon" aria-hidden="true" />
+        <span>CONTACT</span>
+        <span className="nav-floating-contact-arrow" aria-hidden="true">↗</span>
+      </a>
+
       {/* ── Mobile Full Menu Overlay Drawer ── */}
       {mobileMenuOpen && (
         <div
@@ -758,17 +773,104 @@ const NAVBAR_CSS = `
           from { opacity: 0; transform: translateX(-6px) scale(0.94); }
           to   { opacity: 1; transform: translateX(0) scale(1); }
         }
+        /* ── Always-visible Floating Top-Right CONTACT Pill ── */
+        .nav-floating-contact-btn {
+          position: fixed;
+          top: 12px;
+          right: 18px;
+          z-index: 105;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 35px;
+          padding: 0 14px;
+          border-radius: 999px;
+          font-family: var(--font-body, ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif);
+          font-size: 11.5px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          line-height: 1;
+          text-decoration: none;
+          white-space: nowrap;
+          flex-shrink: 0;
+          color: #F1F7FF;
+          background: color-mix(in srgb, rgba(255,60,172,0.18) calc(var(--accent-mix,1)*100%), rgba(14,16,24,.76));
+          border: 1px solid color-mix(in srgb, rgba(217,70,239,0.62) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.18));
+          -webkit-backdrop-filter: blur(14px) saturate(1.25);
+          backdrop-filter: blur(14px) saturate(1.25);
+          box-shadow: 0 14px 30px -8px rgba(0,0,0,.58), 0 0 16px color-mix(in srgb, rgba(255,60,172,0.26) calc(var(--accent-mix,1)*100%), rgba(0,0,0,0));
+          cursor: pointer;
+          transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1), background .22s ease, border-color .22s ease, box-shadow .22s ease;
+          -webkit-font-smoothing: antialiased;
+        }
+        .nav-floating-contact-btn:hover {
+          transform: translateY(-1px) scale(1.03);
+          background: color-mix(in srgb, rgba(255,60,172,0.3) calc(var(--accent-mix,1)*100%), rgba(24,27,38,.9));
+          border-color: color-mix(in srgb, rgba(255,60,172,0.92) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.38));
+          box-shadow: 0 16px 34px -8px rgba(0,0,0,.62), 0 0 22px color-mix(in srgb, rgba(255,60,172,0.42) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.16));
+          color: #FFFFFF;
+        }
+        .nav-floating-contact-btn:active {
+          transform: scale(0.97);
+        }
+        .nav-floating-contact-btn:focus-visible {
+          outline: 2px solid #FF3CAC;
+          outline-offset: 2px;
+        }
+        .nav-floating-contact-btn--active {
+          background: color-mix(in srgb, rgba(255,60,172,0.32) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.16));
+          border-color: color-mix(in srgb, rgba(255,60,172,0.95) calc(var(--accent-mix,1)*100%), rgba(255,255,255,.42));
+          box-shadow: 0 14px 30px -8px rgba(0,0,0,.58), 0 0 20px color-mix(in srgb, rgba(255,60,172,0.44) calc(var(--accent-mix,1)*100%), rgba(255,255,255,0.12));
+        }
+        .nav-floating-contact-btn[data-tone="light"] {
+          color: #0B132B;
+          background: rgba(255,255,255,.86);
+          border-color: rgba(11,19,43,.16);
+          box-shadow: 0 12px 26px -8px rgba(0,24,64,.16);
+        }
+        .nav-floating-contact-btn[data-tone="light"]:hover {
+          background: rgba(255,255,255,.98);
+          border-color: rgba(11,19,43,.28);
+          color: #0B132B;
+        }
+        .nav-floating-contact-icon {
+          flex-shrink: 0;
+          opacity: 0.9;
+        }
+        .nav-floating-contact-arrow {
+          font-size: 11px;
+          opacity: 0.8;
+          transition: transform .2s ease;
+        }
+        .nav-floating-contact-btn:hover .nav-floating-contact-arrow {
+          transform: translate(1px, -1px);
+        }
+
         @media (max-width: 820px) {
+          .portfolio-floating-header {
+            justify-content: space-between;
+            gap: 6px;
+            padding: 0 8px;
+          }
           .nav-pill-row {
             gap: 5px;
-            max-width: calc(100vw - 16px);
+            min-width: 0;
+            max-width: calc(100vw - 118px);
           }
           .nav-context-pill {
             height: 32px;
             padding: 0 10px;
             gap: 5px;
             font-size: 11px;
-            max-width: 118px;
+            max-width: 96px;
+          }
+          .nav-floating-contact-btn {
+            position: static;
+            height: 32px;
+            padding: 0 11px;
+            gap: 5px;
+            font-size: 10.5px;
+            letter-spacing: 0.05em;
           }
         }
         @media (max-width: 540px) {
@@ -777,7 +879,16 @@ const NAVBAR_CSS = `
           }
           .nav-pill-row {
             gap: 4px;
-            max-width: calc(100vw - 16px);
+            max-width: calc(100vw - 102px);
+          }
+          .nav-floating-contact-btn {
+            height: 30px;
+            padding: 0 9px;
+            gap: 4px;
+            font-size: 10px;
+          }
+          .nav-floating-contact-arrow {
+            display: none;
           }
           .nav-pill-row .nimbus-item {
             padding: 0 7px;

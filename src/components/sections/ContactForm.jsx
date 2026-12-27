@@ -15,12 +15,11 @@ import {
 import { INQUIRY_CATEGORIES } from "../../config/inquiryTypes";
 import useContentRefresh from "../../hooks/useContentRefresh";
 import {
-  generateServicePlan,
+  draftInquiryMessage,
   validateDescription,
   improveDescription,
   submitInquiry,
 } from "../../lib/contactApi";
-import ServicePlanProposal from "./ServicePlanProposal";
 
 const CATEGORY_ICONS = {
   globe: Globe,
@@ -34,46 +33,42 @@ const CATEGORY_ICONS = {
   layers: Layers,
 };
 
-function formatPlanAsInquiryMessage(plan, priorNote = "") {
-  if (!plan || typeof plan !== "object") return "";
-  const lines = [];
-  const cleanNote = String(priorNote || "").trim();
-  if (cleanNote) {
-    lines.push(cleanNote, "");
-  }
-  lines.push(
-    `Hi Sarthak, I'm interested in ${plan.serviceType || "your services"} — specifically "${plan.planName}".`,
-    "",
-    plan.projectOverview
-  );
+const AUTO_CHECK_DEBOUNCE_MS = 1200;
 
-  if (Array.isArray(plan.scopeOfWork) && plan.scopeOfWork.length > 0) {
-    lines.push("", "Scope of work:");
-    plan.scopeOfWork.forEach((item) => lines.push(`- ${item}`));
-  }
+function isClearlyInvalidMessage(raw) {
+  const text = String(raw || "").trim();
+  if (text.length < 10) return true;
+  const lower = text.toLowerCase();
+  const spamPatterns = [
+    /viagra|casino|crypto|forex|loan|seo ranking|backlinks|whatsapp\s*\+/i,
+    /https?:\/\/[^\s]+(?:\.ru|\.xyz|\.top|\.click)/i,
+  ];
+  if (spamPatterns.some((re) => re.test(lower))) return true;
+  if (/([a-z0-9])\1{6,}/i.test(lower)) return true;
+  if (lower.length > 18 && !lower.includes(" ") && !lower.includes("\n")) return true;
 
-  if (Array.isArray(plan.deliverables) && plan.deliverables.length > 0) {
-    lines.push("", "Deliverables:");
-    plan.deliverables.forEach((item) => lines.push(`- ${item}`));
-  }
+  const lettersOnly = lower.replace(/[^a-z]/g, "");
+  if (lettersOnly.length < 3) return true;
 
-  lines.push(
-    "",
-    `Engagement structure: ${plan.subscriptionStructure}`,
-    `Suggested timeline: ${plan.recommendedTimeline}`,
-    `Pricing: ${plan.pricing}`
-  );
-
+  const tokens = lower.split(/\s+/).filter(Boolean);
   if (
-    Array.isArray(plan.additionalRecommendations) &&
-    plan.additionalRecommendations.length > 0
+    tokens.length <= 2 &&
+    /(?:asdf|sdfg|dfgh|fghj|ghjk|hjkl|qwer|wert|erty|rtyu|tyui|yuio|uiop|zxcv|xcvb|cvbn|vbnm)/i.test(
+      lower
+    ) &&
+    lettersOnly.length >= 6
   ) {
-    lines.push("", "Optional recommendations:");
-    plan.additionalRecommendations.forEach((item) => lines.push(`- ${item}`));
+    return true;
   }
-
-  const combined = lines.join("\n").trim();
-  return combined.length > 2950 ? `${combined.slice(0, 2947).trim()}...` : combined;
+  if (
+    tokens.some((tok) => {
+      const clean = tok.replace(/[^a-z]/g, "");
+      return clean.length >= 8 && !/[aeiouy]/i.test(clean);
+    })
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export default function ContactForm() {
@@ -110,20 +105,25 @@ export default function ContactForm() {
     resultData: null,
   });
 
-  const [planState, setPlanState] = useState({
-    status: "idle", // 'idle' | 'loading' | 'ready' | 'error'
+  const [draftState, setDraftState] = useState({
+    status: "idle", // 'idle' | 'loading' | 'ready' | 'pending_apply' | 'error'
+    source: "", // '' | 'service' | 'improve' | 'regenerate'
     serviceType: "",
-    plan: null,
+    feedback: "",
     error: "",
+    canUndo: false,
   });
 
-  const planCacheRef = useRef(new Map());
-  const planRequestIdRef = useRef(0);
-  const planAbortRef = useRef(null);
-  const planDebounceRef = useRef(null);
+  const draftCacheRef = useRef(new Map());
+  const draftRequestIdRef = useRef(0);
+  const draftAbortRef = useRef(null);
+  const draftDebounceRef = useRef(null);
   const messageRef = useRef("");
+  const isTextareaFocusedRef = useRef(false);
+  const pendingEditRef = useRef(null);
   const lastAutoMessageRef = useRef("");
-  const hasAutoPlanMessageRef = useRef(false);
+  const lastCheckedSourceRef = useRef("");
+  const previousMessageRef = useRef("");
   const inFlightRef = useRef(false);
   const isSubmitting = submitState.status === "submitting";
 
@@ -133,51 +133,41 @@ export default function ContactForm() {
 
   useEffect(() => {
     return () => {
-      if (planDebounceRef.current) clearTimeout(planDebounceRef.current);
-      if (planAbortRef.current) planAbortRef.current.abort();
+      if (draftDebounceRef.current) clearTimeout(draftDebounceRef.current);
+      if (draftAbortRef.current) draftAbortRef.current.abort();
     };
   }, []);
 
-  const cancelPendingPlan = () => {
-    if (planDebounceRef.current) {
-      clearTimeout(planDebounceRef.current);
-      planDebounceRef.current = null;
+  const cancelPendingDraft = () => {
+    if (draftDebounceRef.current) {
+      clearTimeout(draftDebounceRef.current);
+      draftDebounceRef.current = null;
     }
-    if (planAbortRef.current) {
-      planAbortRef.current.abort();
-      planAbortRef.current = null;
+    if (draftAbortRef.current) {
+      draftAbortRef.current.abort();
+      draftAbortRef.current = null;
     }
+    draftRequestIdRef.current += 1;
   };
 
-  const applyGeneratedPlanToMessage = (plan, { forceOverwrite = false } = {}) => {
-    if (!plan) return;
-    const currentMsg = messageRef.current;
-    const trimmedCurrent = currentMsg.trim();
-    const isAutoMessage =
-      trimmedCurrent.length > 0 && currentMsg === lastAutoMessageRef.current;
+  const resetDraftTracking = () => {
+    cancelPendingDraft();
+    draftCacheRef.current.clear();
+    pendingEditRef.current = null;
+    lastAutoMessageRef.current = "";
+    lastCheckedSourceRef.current = "";
+    previousMessageRef.current = "";
+    setDraftState({
+      status: "idle",
+      source: "",
+      serviceType: "",
+      feedback: "",
+      error: "",
+      canUndo: false,
+    });
+  };
 
-    if (!forceOverwrite && trimmedCurrent.length > 0 && !isAutoMessage && !hasAutoPlanMessageRef.current) {
-      // Visitor typed a personal brief before selecting a service — preserve it and attach the generated plan
-      if (trimmedCurrent.includes(plan.planName)) return;
-      const merged = formatPlanAsInquiryMessage(plan, trimmedCurrent);
-      lastAutoMessageRef.current = merged;
-      hasAutoPlanMessageRef.current = true;
-      setFormData((prev) => ({ ...prev, message: merged }));
-      setAiState({
-        status: "idle",
-        feedback: "",
-        suggestion: null,
-        improving: false,
-        showSuggestion: false,
-        lastCheckedMessage: "",
-      });
-      return;
-    }
-
-    const formatted = formatPlanAsInquiryMessage(plan);
-    lastAutoMessageRef.current = formatted;
-    hasAutoPlanMessageRef.current = true;
-    setFormData((prev) => ({ ...prev, message: formatted }));
+  const clearAiFeedback = () => {
     setAiState({
       status: "idle",
       feedback: "",
@@ -188,108 +178,336 @@ export default function ContactForm() {
     });
   };
 
-  const requestServicePlan = (serviceType, { forceRefresh = false } = {}) => {
+  const applyPendingEdit = (editObj = pendingEditRef.current) => {
+    if (!editObj || !editObj.improvedText) return false;
+    const currentRaw = messageRef.current;
+    if (currentRaw.trim() !== editObj.sourceText) {
+      pendingEditRef.current = null;
+      return false;
+    }
+    pendingEditRef.current = null;
+    const nextText = editObj.improvedText;
+    const changed = nextText !== editObj.sourceText;
+    if (changed) {
+      previousMessageRef.current = currentRaw;
+      setFormData((prev) => ({ ...prev, message: nextText }));
+    }
+    lastAutoMessageRef.current = nextText;
+    lastCheckedSourceRef.current = nextText;
+    clearAiFeedback();
+    setDraftState({
+      status: "ready",
+      source: "improve",
+      serviceType: formData.inquiryType,
+      feedback:
+        editObj.feedback ||
+        (changed
+          ? "Message polished — feel free to edit it."
+          : "Message looks clear — ready to submit."),
+      error: "",
+      canUndo: changed,
+    });
+    return true;
+  };
+
+  const requestAutoMessage = (
+    serviceType,
+    { forceRefresh = false, variation = false, forceEmptyContext = false } = {}
+  ) => {
     if (!serviceType) {
-      cancelPendingPlan();
-      setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
-      return;
-    }
-
-    cancelPendingPlan();
-
-    if (!forceRefresh && planCacheRef.current.has(serviceType)) {
-      const cachedPlan = planCacheRef.current.get(serviceType);
-      setPlanState({
-        status: "ready",
-        serviceType,
-        plan: cachedPlan,
+      cancelPendingDraft();
+      pendingEditRef.current = null;
+      setDraftState({
+        status: "idle",
+        source: "",
+        serviceType: "",
+        feedback: "",
         error: "",
-      });
-      applyGeneratedPlanToMessage(cachedPlan, {
-        forceOverwrite:
-          !messageRef.current.trim() ||
-          messageRef.current === lastAutoMessageRef.current ||
-          hasAutoPlanMessageRef.current,
+        canUndo: false,
       });
       return;
     }
 
-    const requestId = ++planRequestIdRef.current;
-    const currentDraft = messageRef.current;
-    const contextMessage =
-      currentDraft &&
-      currentDraft !== lastAutoMessageRef.current &&
-      !hasAutoPlanMessageRef.current
-        ? currentDraft
-        : "";
-    setPlanState({ status: "loading", serviceType, plan: null, error: "" });
+    cancelPendingDraft();
+    pendingEditRef.current = null;
 
-    planDebounceRef.current = setTimeout(async () => {
-      planDebounceRef.current = null;
+    const currentDraft = messageRef.current;
+    const trimmedCurrent = currentDraft.trim();
+    const hasUserText =
+      !forceEmptyContext &&
+      trimmedCurrent.length > 0 &&
+      currentDraft !== lastAutoMessageRef.current;
+
+    if (!forceRefresh && !hasUserText && draftCacheRef.current.has(serviceType)) {
+      const cachedMessage = draftCacheRef.current.get(serviceType);
+      lastAutoMessageRef.current = cachedMessage;
+      lastCheckedSourceRef.current = cachedMessage;
+      previousMessageRef.current = "";
+      setFormData((prev) => ({ ...prev, message: cachedMessage }));
+      clearAiFeedback();
+      setDraftState({
+        status: "ready",
+        source: "service",
+        serviceType,
+        feedback: "Draft ready — feel free to edit it.",
+        error: "",
+        canUndo: false,
+      });
+      return;
+    }
+
+    const requestId = draftRequestIdRef.current;
+    setDraftState({
+      status: "loading",
+      source: variation ? "regenerate" : hasUserText ? "improve" : "service",
+      serviceType,
+      feedback: "",
+      error: "",
+      canUndo: false,
+    });
+
+    draftDebounceRef.current = setTimeout(async () => {
+      draftDebounceRef.current = null;
       const controller = new AbortController();
-      planAbortRef.current = controller;
+      draftAbortRef.current = controller;
 
       try {
-        const res = await generateServicePlan({
+        const res = await draftInquiryMessage({
           inquiryType: serviceType,
-          message: contextMessage,
+          message: hasUserText ? trimmedCurrent : "",
+          variation,
           signal: controller.signal,
         });
 
-        if (planRequestIdRef.current !== requestId) return;
+        if (draftRequestIdRef.current !== requestId) return;
 
-        if (res?.ok && res.plan) {
-          planCacheRef.current.set(serviceType, res.plan);
-          setPlanState({
+        if (res?.ok && res.message) {
+          const nextMessage = res.message.trim();
+          previousMessageRef.current =
+            hasUserText || (variation && currentDraft) ? currentDraft : "";
+          if (!hasUserText && !variation) {
+            draftCacheRef.current.set(serviceType, nextMessage);
+          }
+          lastAutoMessageRef.current = nextMessage;
+          lastCheckedSourceRef.current = nextMessage;
+          setFormData((prev) => ({ ...prev, message: nextMessage }));
+          clearAiFeedback();
+          setDraftState({
             status: "ready",
+            source: variation ? "regenerate" : hasUserText ? "improve" : "service",
             serviceType,
-            plan: res.plan,
+            feedback: hasUserText
+              ? "Message polished — feel free to edit it."
+              : variation
+                ? "Generated a new version — feel free to edit it."
+                : "Draft ready — feel free to edit it.",
             error: "",
-          });
-          applyGeneratedPlanToMessage(res.plan, {
-            forceOverwrite:
-              !contextMessage.trim() || hasAutoPlanMessageRef.current,
+            canUndo: Boolean(previousMessageRef.current),
           });
         } else {
-          setPlanState({
+          setDraftState({
             status: "error",
+            source: variation ? "regenerate" : hasUserText ? "improve" : "service",
             serviceType,
-            plan: null,
+            feedback: "",
             error:
               res?.error ||
-              "A tailored proposal couldn't be drafted right now. You can continue with your inquiry below.",
+              "Could not draft a message right now. You can write your message manually below.",
+            canUndo: false,
           });
         }
       } catch (err) {
-        if (err?.cancelled || planRequestIdRef.current !== requestId) return;
-        setPlanState({
+        if (err?.cancelled || draftRequestIdRef.current !== requestId) return;
+        setDraftState({
           status: "error",
+          source: variation ? "regenerate" : hasUserText ? "improve" : "service",
           serviceType,
-          plan: null,
+          feedback: "",
           error:
             err?.message ||
-            "A tailored proposal couldn't be drafted right now. You can continue with your inquiry below.",
+            "Could not draft a message right now. You can write your message manually below.",
+          canUndo: false,
         });
       } finally {
-        if (planAbortRef.current === controller) {
-          planAbortRef.current = null;
+        if (draftAbortRef.current === controller) {
+          draftAbortRef.current = null;
         }
       }
-    }, forceRefresh ? 0 : 280);
+    }, forceRefresh ? 0 : 250);
   };
 
-  const handleUpdateServicePlan = (updatedPlan) => {
-    if (!updatedPlan) return;
-    if (planState.serviceType) {
-      planCacheRef.current.set(planState.serviceType, updatedPlan);
-    }
-    setPlanState((prev) => ({
-      ...prev,
-      status: "ready",
-      plan: updatedPlan,
+  const handleUndoDraft = () => {
+    const restored = previousMessageRef.current;
+    previousMessageRef.current = "";
+    pendingEditRef.current = null;
+    lastAutoMessageRef.current = "";
+    lastCheckedSourceRef.current = restored.trim();
+    setFormData((prev) => ({ ...prev, message: restored }));
+    clearAiFeedback();
+    setDraftState({
+      status: "idle",
+      source: "",
+      serviceType: "",
+      feedback: "",
       error: "",
-    }));
-    applyGeneratedPlanToMessage(updatedPlan, { forceOverwrite: true });
+      canUndo: false,
+    });
+  };
+
+  const handleRegenerateDraft = () => {
+    if (!formData.inquiryType || isSubmitting || draftState.status === "loading") return;
+    requestAutoMessage(formData.inquiryType, {
+      forceRefresh: true,
+      variation: true,
+      forceEmptyContext: true,
+    });
+  };
+
+  const handleRetryDraft = () => {
+    if (draftState.source === "improve" && messageRef.current.trim().length >= 3) {
+      void runAutoImprove(messageRef.current.trim(), {
+        applyImmediately: !isTextareaFocusedRef.current,
+      });
+      return;
+    }
+    if (formData.inquiryType) {
+      requestAutoMessage(formData.inquiryType, { forceRefresh: true });
+    }
+  };
+
+  const runAutoImprove = async (
+    trimmedMessage,
+    { applyImmediately = true } = {}
+  ) => {
+    if (
+      !trimmedMessage ||
+      trimmedMessage.length < 3 ||
+      inFlightRef.current ||
+      isSubmitting
+    ) {
+      return;
+    }
+
+    cancelPendingDraft();
+    pendingEditRef.current = null;
+    const requestId = draftRequestIdRef.current;
+    const controller = new AbortController();
+    draftAbortRef.current = controller;
+    const rawOriginal = messageRef.current;
+    const serviceContext = formData.inquiryType || "General inquiry";
+
+    setDraftState({
+      status: "loading",
+      source: "improve",
+      serviceType: formData.inquiryType,
+      feedback: "",
+      error: "",
+      canUndo: false,
+    });
+
+    try {
+      const res = await improveDescription({
+        message: trimmedMessage,
+        inquiryType: serviceContext,
+        signal: controller.signal,
+      });
+
+      if (draftRequestIdRef.current !== requestId) return;
+      // Never overwrite if the visitor typed newer text while the request was running
+      if (messageRef.current.trim() !== trimmedMessage) return;
+
+      const improved = String(res?.improvedText || "").trim();
+      const feedback =
+        res?.feedback ||
+        (res?.editStatus === "clear"
+          ? "Message looks clear — ready to submit."
+          : res?.editStatus === "rewritten"
+            ? "Rewritten as a relevant inquiry — please review or edit it."
+            : res?.editStatus === "neutral"
+              ? "Drafted a short starter inquiry — feel free to add details."
+              : "Message polished — feel free to edit it.");
+
+      if (!improved) {
+        setDraftState({
+          status: "error",
+          source: "improve",
+          serviceType: formData.inquiryType,
+          feedback: "",
+          error:
+            res?.error ||
+            "Could not check your message right now. Please enter a clear, relevant inquiry manually.",
+          canUndo: false,
+        });
+        return;
+      }
+
+      if (improved === trimmedMessage || res?.editStatus === "clear") {
+        lastCheckedSourceRef.current = trimmedMessage;
+        setDraftState({
+          status: "ready",
+          source: "improve",
+          serviceType: formData.inquiryType,
+          feedback,
+          error: "",
+          canUndo: false,
+        });
+        return;
+      }
+
+      const editObj = {
+        sourceText: trimmedMessage,
+        improvedText: improved,
+        editStatus: res?.editStatus || "improved",
+        feedback,
+      };
+
+      // If visitor is actively typing/focused inside textarea, hold safely until Apply or blur
+      if (!applyImmediately && isTextareaFocusedRef.current) {
+        pendingEditRef.current = editObj;
+        setDraftState({
+          status: "pending_apply",
+          source: "improve",
+          serviceType: formData.inquiryType,
+          feedback:
+            res?.editStatus === "rewritten" || res?.editStatus === "neutral"
+              ? "Suggested rewrite ready — click Apply or finish editing."
+              : "Polished version ready — click Apply or finish editing.",
+          error: "",
+          canUndo: false,
+        });
+        return;
+      }
+
+      previousMessageRef.current = rawOriginal;
+      lastCheckedSourceRef.current = improved;
+      lastAutoMessageRef.current = improved;
+      setFormData((prev) => ({ ...prev, message: improved }));
+      clearAiFeedback();
+      setDraftState({
+        status: "ready",
+        source: "improve",
+        serviceType: formData.inquiryType,
+        feedback,
+        error: "",
+        canUndo: true,
+      });
+    } catch (err) {
+      if (err?.cancelled || draftRequestIdRef.current !== requestId) return;
+      setDraftState({
+        status: "error",
+        source: "improve",
+        serviceType: formData.inquiryType,
+        feedback: "",
+        error:
+          err?.message ||
+          "Could not check your message right now. Please enter a clear, relevant inquiry manually.",
+        canUndo: false,
+      });
+    } finally {
+      if (draftAbortRef.current === controller) {
+        draftAbortRef.current = null;
+      }
+    }
   };
 
   const handleChange = (e) => {
@@ -300,9 +518,50 @@ export default function ContactForm() {
       setSubmitState({ status: "idle", message: "", resultData: null });
     }
 
-    if (name === "message" && !value.trim()) {
-      hasAutoPlanMessageRef.current = false;
-      lastAutoMessageRef.current = "";
+    if (name === "message") {
+      // Cancel any pending/in-flight check so outdated responses never overwrite newer input
+      cancelPendingDraft();
+      pendingEditRef.current = null;
+
+      const trimmed = value.trim();
+      if (!trimmed) {
+        lastAutoMessageRef.current = "";
+        lastCheckedSourceRef.current = "";
+        previousMessageRef.current = "";
+        setDraftState({
+          status: "idle",
+          source: "",
+          serviceType: "",
+          feedback: "",
+          error: "",
+          canUndo: false,
+        });
+      } else {
+        if (draftState.status !== "idle" && value !== lastAutoMessageRef.current) {
+          setDraftState({
+            status: "idle",
+            source: "",
+            serviceType: "",
+            feedback: "",
+            error: "",
+            canUndo: false,
+          });
+        }
+        // Debounced automatic check for manually typed/pasted messages
+        if (
+          trimmed.length >= 3 &&
+          value !== lastAutoMessageRef.current &&
+          trimmed !== lastCheckedSourceRef.current
+        ) {
+          draftDebounceRef.current = setTimeout(() => {
+            draftDebounceRef.current = null;
+            if (messageRef.current.trim() !== trimmed) return;
+            void runAutoImprove(trimmed, {
+              applyImmediately: !isTextareaFocusedRef.current,
+            });
+          }, AUTO_CHECK_DEBOUNCE_MS);
+        }
+      }
     }
 
     if (name === "message" && aiState.status !== "idle") {
@@ -379,7 +638,7 @@ export default function ContactForm() {
       setSubmitState({ status: "idle", message: "", resultData: null });
     }
     if (isChangingService) {
-      requestServicePlan(value);
+      requestAutoMessage(value);
     }
     window.requestAnimationFrame(() => {
       triggerRef.current?.focus({ preventScroll: true });
@@ -437,64 +696,31 @@ export default function ContactForm() {
     }
   };
 
+  const handleDescriptionFocus = () => {
+    isTextareaFocusedRef.current = true;
+  };
+
   const handleDescriptionBlur = async () => {
+    isTextareaFocusedRef.current = false;
     const msg = formData.message.trim();
+    if (inFlightRef.current || isSubmitting) return;
+
+    // Safely apply any edit that completed while the visitor was focused inside the textarea
+    if (pendingEditRef.current && pendingEditRef.current.sourceText === msg) {
+      applyPendingEdit(pendingEditRef.current);
+      return;
+    }
+
     if (
-      msg.length < 5 ||
-      msg === aiState.lastCheckedMessage ||
+      msg.length < 3 ||
+      draftState.status === "loading" ||
       (lastAutoMessageRef.current && formData.message === lastAutoMessageRef.current) ||
-      aiState.status === "validating"
+      (lastCheckedSourceRef.current && msg === lastCheckedSourceRef.current)
     ) {
       return;
     }
 
-    setAiState((prev) => ({ ...prev, status: "validating" }));
-
-    try {
-      const result = await validateDescription({
-        message: msg,
-        inquiryType: formData.inquiryType || "General inquiry",
-      });
-
-      const classification = result.classification || "RELEVANT";
-      const statusMap = {
-        RELEVANT: "relevant",
-        NEEDS_CLARIFICATION: "needs_clarification",
-        SPAM_OR_IRRELEVANT: "spam",
-      };
-
-      const isUnavailable =
-        result.aiAvailable === false &&
-        classification !== "SPAM_OR_IRRELEVANT" &&
-        classification !== "NEEDS_CLARIFICATION";
-
-      setAiState({
-        status: isUnavailable
-          ? "unavailable"
-          : statusMap[classification] || "relevant",
-        feedback:
-          result.feedback ||
-          (isUnavailable
-            ? "Automated review is unavailable right now. You can still submit your inquiry directly."
-            : classification === "RELEVANT"
-              ? "Inquiry looks relevant and clear."
-              : "Could you tell me a little more about what you're looking to build?"),
-        suggestion: result.suggestion || null,
-        improving: false,
-        showSuggestion: Boolean(
-          classification === "NEEDS_CLARIFICATION" &&
-            result.aiAvailable !== false &&
-            result.suggestion
-        ),
-        lastCheckedMessage: msg,
-      });
-    } catch {
-      setAiState((prev) => ({
-        ...prev,
-        status: "idle",
-        feedback: "",
-      }));
-    }
+    await runAutoImprove(msg, { applyImmediately: true });
   };
 
   const handleImproveDescription = async () => {
@@ -603,86 +829,128 @@ export default function ContactForm() {
       return;
     }
 
-    if (!message || message.length < 10) {
+    if (!message) {
       setSubmitState({
         status: "error",
-        message:
-          "Please share at least 10 characters describing your inquiry so I have enough context.",
+        message: "Please write a short inquiry message or select a service to generate one.",
         resultData: null,
       });
       return;
     }
 
-    if (aiState.status === "spam") {
-      setSubmitState({
-        status: "error",
-        message:
-          "This form is dedicated to project collaborations and genuine inquiries. Please adjust your message.",
-        resultData: null,
-      });
-      return;
-    }
-
+    cancelPendingDraft();
     inFlightRef.current = true;
     setSubmitState({
       status: "submitting",
-      message: "Saving and sending your inquiry...",
+      message: "Checking and sending your inquiry...",
       resultData: null,
     });
 
     try {
-      const isUntouchedAutoPlan =
-        planState.status === "ready" &&
-        planState.serviceType === inquiryType &&
+      const isUntouchedServiceDraft =
+        (draftState.status === "ready" || draftState.source === "service" || draftState.source === "regenerate") &&
         Boolean(lastAutoMessageRef.current) &&
         formData.message === lastAutoMessageRef.current;
 
+      const locallyInvalid = isClearlyInvalidMessage(message);
+
+      // If a matching polish is already pending, apply it and ask the visitor to review once
+      if (
+        pendingEditRef.current &&
+        pendingEditRef.current.sourceText === message &&
+        locallyInvalid
+      ) {
+        applyPendingEdit(pendingEditRef.current);
+        setSubmitState({
+          status: "error",
+          message:
+            "I updated your message into a clearer inquiry above. Please review it and click Submit again.",
+          resultData: null,
+        });
+        return;
+      }
+
       let currentAiValidation = null;
-      if (isUntouchedAutoPlan) {
+      if (isUntouchedServiceDraft && !locallyInvalid) {
         currentAiValidation = {
           classification: "RELEVANT",
-          feedback: "Prepared from the selected service proposal.",
+          feedback: "Short inquiry drafted from selected service.",
         };
-      } else if (aiState.status === "idle" || aiState.lastCheckedMessage !== message) {
-        const check = await validateDescription({
-          message,
-          inquiryType,
-        });
-        if (check.classification === "SPAM_OR_IRRELEVANT") {
-          setAiState({
-            status: "spam",
-            feedback: check.feedback,
-            suggestion: null,
-            improving: false,
-            showSuggestion: false,
-            lastCheckedMessage: message,
-          });
+      } else {
+        const needsCheck =
+          locallyInvalid ||
+          aiState.status === "spam" ||
+          aiState.status === "idle" ||
+          aiState.lastCheckedMessage !== message;
+
+        let check = null;
+        if (needsCheck && !locallyInvalid) {
+          check = await validateDescription({ message, inquiryType });
+        }
+
+        const isUnsuitable =
+          locallyInvalid ||
+          check?.classification === "SPAM_OR_IRRELEVANT" ||
+          (check?.classification === "NEEDS_CLARIFICATION" && message.length < 20);
+
+        if (isUnsuitable) {
+          // Automatically attempt to rewrite/improve unsuitable text with Groq before blocking
+          try {
+            const rewrite = await improveDescription({
+              message,
+              inquiryType,
+            });
+            const improved = String(rewrite?.improvedText || "").trim();
+            if (improved && !isClearlyInvalidMessage(improved)) {
+              previousMessageRef.current = formData.message;
+              lastAutoMessageRef.current = improved;
+              lastCheckedSourceRef.current = improved;
+              pendingEditRef.current = null;
+              setFormData((prev) => ({ ...prev, message: improved }));
+              clearAiFeedback();
+              setDraftState({
+                status: "ready",
+                source: "improve",
+                serviceType: inquiryType,
+                feedback:
+                  rewrite?.feedback ||
+                  "Updated into a relevant inquiry — review and click Submit again.",
+                error: "",
+                canUndo: true,
+              });
+              setSubmitState({
+                status: "error",
+                message:
+                  "Your message was updated into a clear, relevant inquiry above. Please review it and click Submit again to send.",
+                resultData: null,
+              });
+              return;
+            }
+          } catch {
+            // Fall through to friendly blocking error when Groq is unavailable
+          }
+
           setSubmitState({
             status: "error",
             message:
-              check.feedback ||
-              "This form is dedicated to project collaborations and genuine inquiries.",
+              "Please enter a meaningful, relevant inquiry describing what you need help with before submitting.",
             resultData: null,
           });
           return;
         }
-        currentAiValidation = check;
-      } else {
-        currentAiValidation = {
-          classification:
-            aiState.status === "needs_clarification"
-              ? "NEEDS_CLARIFICATION"
-              : "RELEVANT",
-          feedback: aiState.feedback,
-        };
-      }
 
-      const attachedPlan =
-        planState.status === "ready" &&
-        planState.serviceType === inquiryType &&
-        planState.plan
-          ? planState.plan
-          : null;
+        if (check) {
+          currentAiValidation = check;
+        } else {
+          currentAiValidation = {
+            classification:
+              aiState.status === "needs_clarification"
+                ? "NEEDS_CLARIFICATION"
+                : "RELEVANT",
+            feedback: aiState.feedback,
+          };
+        }
+      }
 
       const response = await submitInquiry({
         name,
@@ -692,7 +960,6 @@ export default function ContactForm() {
         message,
         honeypot: formData.website,
         aiValidation: currentAiValidation,
-        servicePlan: attachedPlan,
       });
 
       if (response && response.ok) {
@@ -701,14 +968,8 @@ export default function ContactForm() {
           submittedName: name,
           submittedEmail: email,
           submittedInquiryType: response.inquiryType || inquiryType,
-          submittedPlanName:
-            response.attachedPlanName || attachedPlan?.planName || null,
         };
-        cancelPendingPlan();
-        planCacheRef.current.clear();
-        lastAutoMessageRef.current = "";
-        hasAutoPlanMessageRef.current = false;
-        setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
+        resetDraftTracking();
         setFormData({
           name: "",
           email: "",
@@ -718,14 +979,7 @@ export default function ContactForm() {
           website: "",
         });
         setDropdownOpen(false);
-        setAiState({
-          status: "idle",
-          feedback: "",
-          suggestion: null,
-          improving: false,
-          showSuggestion: false,
-          lastCheckedMessage: "",
-        });
+        clearAiFeedback();
         setSubmitState({
           status: "success",
           message:
@@ -753,11 +1007,7 @@ export default function ContactForm() {
   };
 
   const handleReset = () => {
-    cancelPendingPlan();
-    planCacheRef.current.clear();
-    lastAutoMessageRef.current = "";
-    hasAutoPlanMessageRef.current = false;
-    setPlanState({ status: "idle", serviceType: "", plan: null, error: "" });
+    resetDraftTracking();
     setFormData({
       name: "",
       email: "",
@@ -767,14 +1017,7 @@ export default function ContactForm() {
       website: "",
     });
     setDropdownOpen(false);
-    setAiState({
-      status: "idle",
-      feedback: "",
-      suggestion: null,
-      improving: false,
-      showSuggestion: false,
-      lastCheckedMessage: "",
-    });
+    clearAiFeedback();
     setSubmitState({
       status: "idle",
       message: "",
@@ -825,12 +1068,6 @@ export default function ContactForm() {
                   "General inquiry"}
               </strong>
             </span>
-            {submitState.resultData?.submittedPlanName && (
-              <span>
-                Proposal Attached:{" "}
-                <strong>{submitState.resultData.submittedPlanName}</strong>
-              </span>
-            )}
             <span>
               Status:{" "}
               <strong className="contact-meta-status">
@@ -1017,19 +1254,6 @@ export default function ContactForm() {
             </div>
           </fieldset>
 
-          {/* Dynamic AI-Generated Service Proposal / Subscription */}
-          <ServicePlanProposal
-            serviceLabel={selectedCategory?.label || formData.inquiryType}
-            status={planState.status}
-            plan={planState.plan}
-            errorMessage={planState.error}
-            disabled={isSubmitting}
-            onUpdatePlan={handleUpdateServicePlan}
-            onRegenerate={() =>
-              requestServicePlan(formData.inquiryType, { forceRefresh: true })
-            }
-          />
-
           {/* Row 4: Message */}
           <label htmlFor="contact-message">
             Message *
@@ -1038,6 +1262,7 @@ export default function ContactForm() {
               name="message"
               value={formData.message}
               onChange={handleChange}
+              onFocus={handleDescriptionFocus}
               onBlur={handleDescriptionBlur}
               required
               minLength={10}
@@ -1047,6 +1272,91 @@ export default function ContactForm() {
               disabled={isSubmitting}
             />
           </label>
+
+          {draftState.status === "loading" && (
+            <div className="ai-status-indicator analyzing" aria-live="polite">
+              <span className="spinner-dot" />{" "}
+              {draftState.source === "improve"
+                ? "Checking your message..."
+                : draftState.source === "regenerate"
+                  ? "Generating another version..."
+                  : "Drafting a short inquiry message..."}
+            </div>
+          )}
+
+          {draftState.status === "pending_apply" && (
+            <div className="ai-status-indicator needs-clarification" aria-live="polite">
+              <span>{draftState.feedback || "Polished version ready."}</span>
+              <button
+                type="button"
+                onClick={() => applyPendingEdit(pendingEditRef.current)}
+                className="ai-btn-sm primary"
+                disabled={isSubmitting}
+              >
+                Apply
+              </button>
+            </div>
+          )}
+
+          {draftState.status === "ready" && (
+            <div className="ai-status-indicator relevant" aria-live="polite">
+              <span>✓</span>{" "}
+              <span>
+                {draftState.feedback ||
+                  (draftState.source === "improve"
+                    ? "Message polished — feel free to edit it."
+                    : "Draft ready — feel free to edit it.")}
+              </span>
+              {draftState.canUndo && (
+                <button
+                  type="button"
+                  onClick={handleUndoDraft}
+                  className="ai-btn-sm"
+                  disabled={isSubmitting}
+                >
+                  Undo
+                </button>
+              )}
+              {formData.inquiryType && (
+                <button
+                  type="button"
+                  onClick={handleRegenerateDraft}
+                  className="ai-btn-sm"
+                  disabled={isSubmitting}
+                >
+                  Regenerate
+                </button>
+              )}
+            </div>
+          )}
+
+          {draftState.status === "idle" && formData.inquiryType && (
+            <div className="ai-status-indicator analyzing" aria-live="polite">
+              <span>Want a quick draft for {selectedCategory?.label || formData.inquiryType}?</span>
+              <button
+                type="button"
+                onClick={handleRegenerateDraft}
+                className="ai-btn-sm"
+                disabled={isSubmitting}
+              >
+                Regenerate
+              </button>
+            </div>
+          )}
+
+          {draftState.status === "error" && (
+            <div className="ai-status-indicator analyzing" aria-live="polite">
+              <span>{draftState.error}</span>
+              <button
+                type="button"
+                onClick={handleRetryDraft}
+                className="ai-btn-sm"
+                disabled={isSubmitting}
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {aiState.status === "validating" && (
             <div className="ai-status-indicator analyzing" aria-live="polite">

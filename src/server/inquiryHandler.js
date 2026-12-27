@@ -5,8 +5,8 @@ import {
   sendInquiryEmailViaResend,
 } from "./emailService.js";
 import {
+  draftInquiryMessageWithGroq,
   formatServicePlanForSubmission,
-  generateServicePlanWithGroq,
   improveInquiryWithGroq,
   sanitizeServicePlan,
   validateInquiryWithGroq,
@@ -141,17 +141,33 @@ function heuristicValidate(message, projectType) {
     /viagra|casino|crypto|forex|loan|seo ranking|backlinks|whatsapp\s*\+/i,
     /https?:\/\/[^\s]+(?:\.ru|\.xyz|\.top|\.click)/i,
   ];
+  const lettersOnly = lower.replace(/[^a-z]/g, "");
+  const tokens = lower.split(/\s+/).filter(Boolean);
+  const isKeyboardMash =
+    tokens.length <= 2 &&
+    /(?:asdf|sdfg|dfgh|fghj|ghjk|hjkl|qwer|wert|erty|rtyu|tyui|yuio|uiop|zxcv|xcvb|cvbn|vbnm)/i.test(
+      lower
+    ) &&
+    lower.replace(/[^a-z]/g, "").length >= 6;
+  const hasLongVowelLessToken = tokens.some((tok) => {
+    const clean = tok.replace(/[^a-z]/g, "");
+    return clean.length >= 8 && !/[aeiouy]/i.test(clean);
+  });
   const isSpam =
     spamPatterns.some((re) => re.test(lower)) ||
     /([a-z0-9])\1{6,}/i.test(lower) ||
-    (lower.length > 18 && !lower.includes(" ") && !lower.includes("\n"));
+    (lower.length > 18 && !lower.includes(" ") && !lower.includes("\n")) ||
+    (lower.length >= 5 && lettersOnly.length < 3) ||
+    isKeyboardMash ||
+    hasLongVowelLessToken;
 
   if (isSpam) {
     return {
       ok: true,
       classification: "SPAM_OR_IRRELEVANT",
-      reason: "Detected spam or promotional keywords.",
-      feedback: "This form is dedicated to project inquiries and creative collaborations.",
+      reason: "Detected spam, random characters, or meaningless input.",
+      feedback:
+        "Please enter a meaningful project inquiry describing what you need help with.",
       suggestion: null,
     };
   }
@@ -315,12 +331,14 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         ok: true,
         aiAvailable: true,
         aiStatus: "ok",
+        editStatus: aiResult.editStatus || "improved",
+        feedback: aiResult.feedback || "Message polished — feel free to edit it.",
         improvedText: decodeAndCleanInput(aiResult.improvedText),
       },
     };
   }
 
-  if (action === "generate_plan") {
+  if (action === "draft_message") {
     const inquiryTypeCheck = resolveStrictInquiryType(
       data.inquiryType || data.projectType
     );
@@ -331,9 +349,10 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
       };
     }
 
-    const message = decodeAndCleanInput(data.message).slice(0, 600);
-    const aiResult = await generateServicePlanWithGroq(
-      { inquiryType: inquiryTypeCheck.value, message },
+    const message = decodeAndCleanInput(data.message).slice(0, 1200);
+    const variation = Boolean(data.variation);
+    const aiResult = await draftInquiryMessageWithGroq(
+      { inquiryType: inquiryTypeCheck.value, message, variation },
       { env, fetchImpl: options.groqFetchImpl }
     );
 
@@ -355,7 +374,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         ok: true,
         aiAvailable: true,
         aiStatus: "ok",
-        plan: aiResult.plan,
+        message: aiResult.draftedMessage,
       },
     };
   }

@@ -54,7 +54,7 @@ async function postToEndpoint(
     const isAiAction =
       payload?.action === "improve" ||
       payload?.action === "validate" ||
-      payload?.action === "generate_plan";
+      payload?.action === "draft_message";
 
     if (!res.ok) {
       let msg = parsed?.error;
@@ -103,7 +103,7 @@ async function postToEndpoint(
     const isAiAction =
       payload?.action === "improve" ||
       payload?.action === "validate" ||
-      payload?.action === "generate_plan";
+      payload?.action === "draft_message";
     if (err.name === "AbortError") {
       throw new Error(
         isAiAction
@@ -126,19 +126,21 @@ async function postToEndpoint(
   }
 }
 
-export async function generateServicePlan({
+export async function draftInquiryMessage({
   inquiryType,
   message = "",
+  variation = false,
   signal = null,
 }) {
   return postToEndpoint(
     {
-      action: "generate_plan",
+      action: "draft_message",
       inquiryType,
-      message: String(message || "").trim().slice(0, 600),
+      message: String(message || "").trim().slice(0, 1200),
+      ...(variation ? { variation: true } : {}),
     },
     14000,
-    "Could not generate a tailored proposal right now. You can still continue with your inquiry.",
+    "Could not draft a message right now. You can write your message manually below.",
     signal
   );
 }
@@ -185,7 +187,11 @@ export async function validateDescription({ message, inquiryType }) {
   }
 }
 
-export async function improveDescription({ message, inquiryType }) {
+export async function improveDescription({
+  message,
+  inquiryType,
+  signal = null,
+}) {
   try {
     return await postToEndpoint(
       {
@@ -194,12 +200,14 @@ export async function improveDescription({ message, inquiryType }) {
         inquiryType: inquiryType || "General inquiry",
       },
       14000,
-      "Could not generate a refinement right now. Please try again in a moment or edit your message manually."
+      "Could not check or polish your message right now. Please enter a relevant inquiry manually.",
+      signal
     );
   } catch (err) {
+    if (err?.cancelled) throw err;
     throw new Error(
       err?.message ||
-        "Could not generate a refinement right now. Please try again in a moment or edit your message manually."
+        "Could not check or polish your message right now. Please enter a relevant inquiry manually."
     );
   }
 }

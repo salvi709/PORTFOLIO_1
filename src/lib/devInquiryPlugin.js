@@ -125,7 +125,7 @@ function handleInquiryRequest(req, res) {
         }
       }
       const action = String(parsed?.action || "submit");
-      if (action === "generate_plan" || action === "validate" || action === "improve") {
+      if (action === "draft_message" || action === "validate" || action === "improve") {
         const groqDiag = getGroqConfigDiagnostics(process.env);
         console.log(
           `[dev-api] action=${action} env=${JSON.stringify({
@@ -136,7 +136,7 @@ function handleInquiryRequest(req, res) {
         );
       }
       const result = await processInquiryPayload(parsed, getClientIp(req));
-      if (action === "generate_plan" || action === "validate" || action === "improve") {
+      if (action === "draft_message" || action === "validate" || action === "improve") {
         const aiStatus = result.body?.aiStatus ? ` aiStatus=${result.body.aiStatus}` : "";
         console.log(
           `[dev-api] action=${action} status=${result.status}${aiStatus} duration=${Date.now() - startTime}ms`
