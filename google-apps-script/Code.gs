@@ -16,6 +16,9 @@
  * 7. Subject
  * 8. Message
  * 9. Status
+ * Security         : Set Script Property "APPS_SCRIPT_SHARED_SECRET" in
+ *                    Project Settings -> Script Properties, and set the exact
+ *                    same value in your backend APPS_SCRIPT_SHARED_SECRET env var.
  * ============================================================================
  */
 
@@ -135,6 +138,15 @@ function doPost(e) {
 
     const data = parsed.data;
     const isFormUrlEncoded = parsed.isFormUrlEncoded;
+
+    // 0. Require server-only shared secret before allowing probes, sheet writes, or email suppression
+    if (!verifySharedSecret(data.sharedSecret)) {
+      Logger.log("doPost rejected: missing or invalid shared secret.");
+      return jsonResponse({
+        ok: false,
+        error: "Unauthorized request."
+      });
+    }
 
     // Optional health-check action
     const action = decodeAndCleanInput(data.action, isFormUrlEncoded).toLowerCase();
@@ -797,6 +809,26 @@ function formatDateTime(date) {
 function shortHash(input) {
   const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input);
   return Utilities.base64EncodeWebSafe(digest).slice(0, 32);
+}
+
+function verifySharedSecret(provided) {
+  const props = PropertiesService.getScriptProperties();
+  const expected = String(props.getProperty("APPS_SCRIPT_SHARED_SECRET") || "").trim();
+  const candidate = typeof provided === "string" ? provided.trim() : "";
+
+  if (!expected || expected.length < 16 || !candidate) {
+    return false;
+  }
+
+  // Constant-time-style comparison across the longer length
+  const maxLen = Math.max(expected.length, candidate.length);
+  let diff = expected.length ^ candidate.length;
+  for (let i = 0; i < maxLen; i++) {
+    const a = i < expected.length ? expected.charCodeAt(i) : 0;
+    const b = i < candidate.length ? candidate.charCodeAt(i) : 0;
+    diff |= a ^ b;
+  }
+  return diff === 0;
 }
 
 function jsonResponse(payload) {

@@ -472,36 +472,27 @@ async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
   }
   
   const locationHeader = resp.headers.get("location");
-  let locationInfo = null;
+  let locationOrigin = null;
   if (locationHeader) {
     try {
-      const locationUrl = new URL(locationHeader, appsScriptUrl);
-      locationInfo = {
-        origin: locationUrl.origin,
-        pathname: locationUrl.pathname,
-      };
+      locationOrigin = new URL(locationHeader, appsScriptUrl).origin;
     } catch {
-      locationInfo = null;
+      locationOrigin = null;
     }
   }
   
+  // Log origin/status only — never log /macros/s/<deploymentId>/exec pathnames
   const diagnostics = {
     status: resp.status,
     redirected: resp.redirected,
     duration: `${duration}ms`,
-    originalEndpoint: {
-      origin: originalUrl.origin,
-      pathname: originalUrl.pathname,
-    },
-    finalEndpoint: {
-      origin: finalUrl.origin,
-      pathname: finalUrl.pathname,
-    },
+    originalOrigin: originalUrl.origin,
+    finalOrigin: finalUrl.origin,
     headers: {
       allow: resp.headers.get("allow"),
       contentType: resp.headers.get("content-type"),
     },
-    ...(locationInfo && { redirectLocation: locationInfo }),
+    ...(locationOrigin && { redirectOrigin: locationOrigin }),
   };
   
   console.log(`[sheets] Apps Script response:`, JSON.stringify(diagnostics));
@@ -532,6 +523,8 @@ async function postToAppsScript(appsScriptUrl, payload, fetchImpl = fetch) {
 
 async function saveViaAppsScript(appsScriptUrl, record, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
+  const env = options.env || process.env;
+  const sharedSecret = stripQuotes(env.APPS_SCRIPT_SHARED_SECRET || "");
   const derivedSubject =
     record.subject || `New Portfolio Inquiry - ${record.inquiryType || "General inquiry"}`;
 
@@ -547,6 +540,7 @@ async function saveViaAppsScript(appsScriptUrl, record, options = {}) {
     message: record.message,
     skipEmail: Boolean(options.skipEmail),
     aiValidation: record.aiValidation || { classification: "RELEVANT" },
+    ...(sharedSecret ? { sharedSecret } : {}),
   };
 
   let json = await postToAppsScript(appsScriptUrl, basePayload, fetchImpl);

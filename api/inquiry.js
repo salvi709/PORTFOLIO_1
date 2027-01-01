@@ -1,32 +1,33 @@
 import { processInquiryPayload } from "../src/server/inquiryHandler.js";
-import { getGeminiConfigDiagnostics } from "../src/server/geminiService.js";
-
-const MAX_BODY_BYTES = 32 * 1024;
-
-function getClientIp(req) {
-  const fwd = req.headers?.["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.length > 0) {
-    return fwd.split(",")[0].trim();
-  }
-  return req.socket?.remoteAddress || "unknown";
-}
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  getTrustedClientIp,
+  isAllowedOrigin,
+  isJsonContentType,
+  isPayloadWithinSizeLimit,
+} from "../src/server/requestSecurity.js";
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
-    let body = "";
+    const chunks = [];
     let size = 0;
     req.on("error", reject);
     req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      if (size > DEFAULT_MAX_BODY_BYTES) {
         reject(new Error("PAYLOAD_TOO_LARGE"));
         req.destroy();
         return;
       }
-      body += chunk;
+      chunks.push(buf);
     });
-    req.on("end", () => resolve(body));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
   });
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 export default async function handler(req, res) {
@@ -40,6 +41,17 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Method not allowed" });
   }
 
+  if (!isAllowedOrigin(req, process.env)) {
+    return res.status(403).json({ ok: false, error: "Origin not allowed." });
+  }
+
+  if (!isJsonContentType(req)) {
+    return res.status(415).json({
+      ok: false,
+      error: "Content-Type must be application/json.",
+    });
+  }
+
   let payload = req.body;
   if (payload === undefined && typeof req.on === "function") {
     try {
@@ -50,40 +62,38 @@ export default async function handler(req, res) {
       }
       return res.status(400).json({ ok: false, error: "Invalid request payload." });
     }
-  } else if (Buffer.isBuffer(payload)) {
-    payload = payload.toString("utf8");
-  }
-
-  if (typeof payload === "string") {
-    const contentType = String(req.headers?.["content-type"] || "").toLowerCase();
-    if (contentType.includes("application/x-www-form-urlencoded")) {
-      payload = Object.fromEntries(new URLSearchParams(payload));
-    } else {
-      try {
-        payload = JSON.parse(payload || "{}");
-      } catch {
-        if (payload.includes("=")) {
-          payload = Object.fromEntries(new URLSearchParams(payload));
-        } else {
-          return res.status(400).json({ ok: false, error: "Invalid JSON payload." });
-        }
-      }
+  } else {
+    if (!isPayloadWithinSizeLimit(payload, DEFAULT_MAX_BODY_BYTES)) {
+      return res.status(413).json({ ok: false, error: "Payload too large." });
+    }
+    if (Buffer.isBuffer(payload)) {
+      payload = payload.toString("utf8");
     }
   }
 
-  const action = String(payload?.action || "submit");
-  const geminiDiag = getGeminiConfigDiagnostics(process.env);
-  const envCheck = {
-    gemini: geminiDiag.configured,
-    geminiKeyStatus: geminiDiag.keyStatus,
-    geminiModel: geminiDiag.configuredModel || geminiDiag.primaryModel,
-    sheets: !!(process.env.GOOGLE_APPS_SCRIPT_URL || process.env.GOOGLE_SHEETS_SPREADSHEET_ID),
-    resend: !!process.env.RESEND_API_KEY,
-  };
-  console.log(`[api] action=${action} env=${JSON.stringify(envCheck)}`);
+  if (typeof payload === "string") {
+    if (!isPayloadWithinSizeLimit(payload, DEFAULT_MAX_BODY_BYTES)) {
+      return res.status(413).json({ ok: false, error: "Payload too large." });
+    }
+    try {
+      payload = JSON.parse(payload || "{}");
+    } catch {
+      return res.status(400).json({ ok: false, error: "Invalid JSON payload." });
+    }
+  }
+
+  if (!isPlainObject(payload)) {
+    return res.status(400).json({ ok: false, error: "Request body must be a JSON object." });
+  }
+
+  const action = typeof payload.action === "string" ? payload.action : "submit";
+  const isAiAction =
+    action === "draft_message" ||
+    action === "improve" ||
+    action === "validate";
 
   try {
-    const result = await processInquiryPayload(payload || {}, getClientIp(req));
+    const result = await processInquiryPayload(payload, getTrustedClientIp(req));
     const duration = Date.now() - startTime;
     const aiStatus = result.body?.aiStatus ? ` aiStatus=${result.body.aiStatus}` : "";
     console.log(`[api] action=${action} status=${result.status}${aiStatus} duration=${duration}ms`);
@@ -91,10 +101,6 @@ export default async function handler(req, res) {
   } catch (err) {
     const duration = Date.now() - startTime;
     console.error(`[api] action=${action} error duration=${duration}ms:`, err?.message || "Unknown error");
-    const isAiAction =
-      payload?.action === "improve" ||
-      payload?.action === "validate" ||
-      payload?.action === "generate_plan";
     return res.status(500).json({
       ok: false,
       ...(isAiAction ? { aiAvailable: false, aiStatus: "error" } : {}),

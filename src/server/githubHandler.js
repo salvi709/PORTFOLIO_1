@@ -3,6 +3,8 @@ import { profileConfig } from "../config/profileConfig.js";
 const GITHUB_USERNAME_REGEX = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 const GITHUB_REPO_REGEX = /^[a-z\d._-]{1,100}$/i;
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes cache to respect GitHub rate limits
+const FORCE_REFRESH_COOLDOWN_MS = 60 * 1000; // Prevent visitor ?refresh=1 abuse
+const GITHUB_FETCH_TIMEOUT_MS = 8000;
 
 const responseCache = new Map();
 
@@ -111,8 +113,14 @@ async function fetchRepoLatestCommits(username, repoNames) {
         const repoUrl = `https://api.github.com/repos/${encodeURIComponent(username)}/${encodeURIComponent(repoName)}`;
         const commitsUrl = `${repoUrl}/commits?per_page=1`;
         const [repoResp, commitResp] = await Promise.all([
-          fetch(repoUrl, { headers: buildGithubHeaders() }),
-          fetch(commitsUrl, { headers: buildGithubHeaders() }),
+          fetch(repoUrl, {
+            headers: buildGithubHeaders(),
+            signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+          }),
+          fetch(commitsUrl, {
+            headers: buildGithubHeaders(),
+            signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+          }),
         ]);
 
         if (!repoResp.ok || !commitResp.ok) return null;
@@ -162,7 +170,10 @@ export async function fetchGithubActivity({
   const cached = responseCache.get(cacheKey);
   const now = Date.now();
 
-  if (!forceRefresh && cached && now - cached.fetchedAt < CACHE_TTL_MS) {
+  const cacheAgeMs = cached ? now - cached.fetchedAt : Infinity;
+  const canForceRefresh = forceRefresh && cacheAgeMs >= FORCE_REFRESH_COOLDOWN_MS;
+
+  if (cached && !canForceRefresh && cacheAgeMs < CACHE_TTL_MS) {
     return {
       status: 200,
       body: { ...cached.data, cached: true },
@@ -174,8 +185,14 @@ export async function fetchGithubActivity({
     const contribUrl = `https://github.com/users/${encodeURIComponent(cleanUser)}/contributions`;
 
     const [userResp, contribResp, repoCommits] = await Promise.all([
-      fetch(userApiUrl, { headers: buildGithubHeaders() }),
-      fetch(contribUrl, { headers: { "User-Agent": "Sarthak-Salvi-Portfolio" } }),
+      fetch(userApiUrl, {
+        headers: buildGithubHeaders(),
+        signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+      }),
+      fetch(contribUrl, {
+        headers: { "User-Agent": "Sarthak-Salvi-Portfolio" },
+        signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+      }),
       fetchRepoLatestCommits(cleanUser, normalizedRepos),
     ]);
 
@@ -233,7 +250,7 @@ export async function fetchGithubActivity({
       status: 502,
       body: {
         ok: false,
-        error: err?.message || "GitHub activity is temporarily unavailable.",
+        error: "GitHub activity is temporarily unavailable.",
       },
     };
   }

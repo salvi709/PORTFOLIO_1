@@ -7,14 +7,10 @@ export default async function handler(req, res) {
   }
 
   const forceRefresh = req.query?.refresh === "1";
-  const reposParam = typeof req.query?.repos === "string" ? req.query.repos : "";
-  const repos = reposParam
-    ? reposParam.split(",").map((r) => r.trim()).filter(Boolean)
-    : profileConfig.selectedGithubRepos;
 
   const result = await fetchGithubActivity({
     username: profileConfig.githubUsername,
-    repos,
+    repos: profileConfig.selectedGithubRepos,
     forceRefresh,
   });
 

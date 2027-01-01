@@ -6,57 +6,71 @@ import {
 } from "./emailService.js";
 import {
   draftInquiryMessageWithGroq,
-  formatServicePlanForSubmission,
   improveInquiryWithGroq,
-  sanitizeServicePlan,
   validateInquiryWithGroq,
 } from "./groqService.js";
 import {
   getGoogleSheetsConfigDiagnostics,
   saveInquiryToGoogleSheets,
 } from "./googleSheetsService.js";
-
-// Sliding-window rate limiters (bounded in memory)
-const ipRateStore = new Map();
-const emailRateStore = new Map();
-const recentFingerprintStore = new Map();
+import {
+  checkSharedRateLimit,
+  hashRateKey,
+  isDuplicateShared,
+  recordDuplicateShared,
+} from "./requestSecurity.js";
 
 const RATE_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+const HOUR_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const MAX_PER_IP = 8;
 const MAX_PER_EMAIL = 4;
+const MAX_SUBMIT_GLOBAL_PER_HOUR = 60;
+const MAX_AI_PER_IP = 25;
+const MAX_AI_GLOBAL = 300;
 const DUPLICATE_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
 
-function pruneAndCheckRate(store, key, limit, windowMs) {
-  const now = Date.now();
-  if (store.size > 2000) {
-    for (const [k, entries] of store.entries()) {
-      const fresh = entries.filter((ts) => now - ts < windowMs);
-      if (fresh.length === 0) store.delete(k);
-      else store.set(k, fresh);
-    }
+async function enforceAiRateLimit(clientIp, env, fetchImpl) {
+  const ipCheck = await checkSharedRateLimit({
+    key: `ai_ip:${hashRateKey(clientIp)}`,
+    limit: MAX_AI_PER_IP,
+    windowMs: RATE_WINDOW_MS,
+    env,
+    fetchImpl,
+  });
+  if (!ipCheck.allowed) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        aiAvailable: false,
+        aiStatus: "rate_limited",
+        error:
+          "Too many AI helper requests right now. Please wait a few minutes or edit your message manually.",
+      },
+    };
   }
-  const existing = (store.get(key) || []).filter((ts) => now - ts < windowMs);
-  if (existing.length >= limit) {
-    return false;
-  }
-  existing.push(now);
-  store.set(key, existing);
-  return true;
-}
 
-function isDuplicateFingerprint(fingerprint) {
-  const now = Date.now();
-  if (recentFingerprintStore.size > 1000) {
-    for (const [fp, ts] of recentFingerprintStore.entries()) {
-      if (now - ts > DUPLICATE_WINDOW_MS) recentFingerprintStore.delete(fp);
-    }
+  const globalCheck = await checkSharedRateLimit({
+    key: "ai_global",
+    limit: MAX_AI_GLOBAL,
+    windowMs: RATE_WINDOW_MS,
+    env,
+    fetchImpl,
+  });
+  if (!globalCheck.allowed) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        aiAvailable: false,
+        aiStatus: "rate_limited",
+        error:
+          "The AI helper is temporarily busy. Please try again shortly or write your message manually.",
+      },
+    };
   }
-  const prev = recentFingerprintStore.get(fingerprint);
-  return Boolean(prev && now - prev < DUPLICATE_WINDOW_MS);
-}
 
-function recordDuplicateFingerprint(fingerprint) {
-  recentFingerprintStore.set(fingerprint, Date.now());
+  return null;
 }
 
 function decodeHtmlEntities(str) {
@@ -91,8 +105,8 @@ function safeDecodePercent(str) {
 }
 
 export function decodeAndCleanInput(input) {
-  if (input === null || input === undefined) return "";
-  let cleaned = String(input)
+  if (typeof input !== "string") return "";
+  let cleaned = input
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .replace(/\r\n?/g, "\n");
 
@@ -218,8 +232,19 @@ function buildSubmissionId() {
 
 export async function processInquiryPayload(rawData, clientIp = "unknown", options = {}) {
   const env = options.env || process.env;
-  const data = rawData && typeof rawData === "object" ? rawData : {};
-  const action = String(data.action || "submit");
+  if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
+    return {
+      status: 400,
+      body: { ok: false, error: "Invalid request payload." },
+    };
+  }
+  const data = rawData;
+  const action =
+    data.action === undefined
+      ? "submit"
+      : typeof data.action === "string"
+        ? data.action.trim()
+        : "";
 
   // Honeypot bot guard
   if (data.website || data.honeypot || data.company_fax) {
@@ -239,11 +264,20 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
+  const kvFetch = options.kvFetchImpl || globalThis.fetch;
+
   if (action === "validate") {
-    const message = decodeAndCleanInput(data.message);
+    if (
+      (data.message !== undefined && typeof data.message !== "string") ||
+      (data.projectType !== undefined && typeof data.projectType !== "string") ||
+      (data.inquiryType !== undefined && typeof data.inquiryType !== "string")
+    ) {
+      return { status: 400, body: { ok: false, error: "Invalid field type." } };
+    }
+    const message = decodeAndCleanInput(data.message).slice(0, 3000);
     const projectType = decodeAndCleanInput(
       data.projectType || data.inquiryType || "General inquiry"
-    );
+    ).slice(0, 100);
 
     if (message.length < 5) {
       return {
@@ -255,6 +289,9 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         },
       };
     }
+
+    const rateBlocked = await enforceAiRateLimit(clientIp, env, kvFetch);
+    if (rateBlocked) return rateBlocked;
 
     const aiResult = await validateInquiryWithGroq(
       { message, projectType },
@@ -296,10 +333,17 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
   }
 
   if (action === "improve") {
-    const message = decodeAndCleanInput(data.message);
+    if (
+      (data.message !== undefined && typeof data.message !== "string") ||
+      (data.projectType !== undefined && typeof data.projectType !== "string") ||
+      (data.inquiryType !== undefined && typeof data.inquiryType !== "string")
+    ) {
+      return { status: 400, body: { ok: false, error: "Invalid field type." } };
+    }
+    const message = decodeAndCleanInput(data.message).slice(0, 1200);
     const projectType = decodeAndCleanInput(
       data.projectType || data.inquiryType || "General inquiry"
-    );
+    ).slice(0, 100);
 
     if (!message) {
       return {
@@ -307,6 +351,9 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         body: { ok: false, error: "Please write a brief message first." },
       };
     }
+
+    const rateBlocked = await enforceAiRateLimit(clientIp, env, kvFetch);
+    if (rateBlocked) return rateBlocked;
 
     const aiResult = await improveInquiryWithGroq(
       { message, projectType },
@@ -339,6 +386,14 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
   }
 
   if (action === "draft_message") {
+    if (
+      (data.message !== undefined && typeof data.message !== "string") ||
+      (data.projectType !== undefined && typeof data.projectType !== "string") ||
+      (data.inquiryType !== undefined && typeof data.inquiryType !== "string") ||
+      (data.variation !== undefined && typeof data.variation !== "boolean")
+    ) {
+      return { status: 400, body: { ok: false, error: "Invalid field type." } };
+    }
     const inquiryTypeCheck = resolveStrictInquiryType(
       data.inquiryType || data.projectType
     );
@@ -348,6 +403,9 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
         body: { ok: false, error: "Please select a valid service category." },
       };
     }
+
+    const rateBlocked = await enforceAiRateLimit(clientIp, env, kvFetch);
+    if (rateBlocked) return rateBlocked;
 
     const message = decodeAndCleanInput(data.message).slice(0, 1200);
     const variation = Boolean(data.variation);
@@ -384,10 +442,25 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
   }
 
   // --- Submit Action: Full Server-Side Validation, Rate Limiting & Deduplication ---
-  const rawName = decodeAndCleanInput(data.fullName !== undefined ? data.fullName : data.name);
+  const nameField = data.fullName !== undefined ? data.fullName : data.name;
+  const typeField = data.inquiryType !== undefined ? data.inquiryType : data.projectType;
+  if (
+    typeof nameField !== "string" ||
+    typeof data.email !== "string" ||
+    (data.phone !== undefined && typeof data.phone !== "string") ||
+    (typeField !== undefined && typeof typeField !== "string") ||
+    typeof data.message !== "string"
+  ) {
+    return {
+      status: 400,
+      body: { ok: false, error: "Invalid field types in inquiry submission." },
+    };
+  }
+
+  const rawName = decodeAndCleanInput(nameField);
   const rawEmail = decodeAndCleanInput(data.email).toLowerCase();
   const rawPhone = decodeAndCleanInput(data.phone);
-  const inquiryTypeCheck = resolveStrictInquiryType(data.inquiryType || data.projectType);
+  const inquiryTypeCheck = resolveStrictInquiryType(typeField);
   const rawMessage = decodeAndCleanInput(data.message);
 
   if (rawName.length < 2 || rawName.length > 100) {
@@ -428,7 +501,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
-  // Server-side spam check
+  // Server-side spam check (runs regardless of AI availability)
   const spamCheck = heuristicValidate(rawMessage, rawInquiryType);
   if (spamCheck.classification === "SPAM_OR_IRRELEVANT") {
     return {
@@ -441,8 +514,15 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
-  // Rate limiting checks
-  if (!pruneAndCheckRate(ipRateStore, clientIp, MAX_PER_IP, RATE_WINDOW_MS)) {
+  // Shared rate limiting checks (per IP, per email, and global hourly Resend/Sheets cap)
+  const ipRate = await checkSharedRateLimit({
+    key: `sub_ip:${hashRateKey(clientIp)}`,
+    limit: MAX_PER_IP,
+    windowMs: RATE_WINDOW_MS,
+    env,
+    fetchImpl: kvFetch,
+  });
+  if (!ipRate.allowed) {
     return {
       status: 429,
       body: {
@@ -452,7 +532,14 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
-  if (!pruneAndCheckRate(emailRateStore, rawEmail, MAX_PER_EMAIL, RATE_WINDOW_MS)) {
+  const emailRate = await checkSharedRateLimit({
+    key: `sub_email:${hashRateKey(rawEmail)}`,
+    limit: MAX_PER_EMAIL,
+    windowMs: RATE_WINDOW_MS,
+    env,
+    fetchImpl: kvFetch,
+  });
+  if (!emailRate.allowed) {
     return {
       status: 429,
       body: {
@@ -462,26 +549,25 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     };
   }
 
-  // Optionally attach sanitized service proposal directly into message so existing Sheets & Resend integrations receive it seamlessly,
-  // while avoiding duplicating it when the visitor's editable message already contains the auto-inserted proposal.
-  const validatedPlan =
-    data.servicePlan && typeof data.servicePlan === "object"
-      ? sanitizeServicePlan(data.servicePlan, rawInquiryType)
-      : null;
-  const messageAlreadyContainsPlan = Boolean(
-    validatedPlan &&
-      (rawMessage.includes("--- SERVICE PROPOSAL") ||
-        (rawMessage.includes(validatedPlan.planName) &&
-          rawMessage.includes("Scope of work:") &&
-          rawMessage.includes("Deliverables:")))
-  );
-  const formattedPlanBlock =
-    validatedPlan && !messageAlreadyContainsPlan
-      ? formatServicePlanForSubmission(validatedPlan, 1400)
-      : "";
-  const combinedMessage = formattedPlanBlock
-    ? `${rawMessage}\n\n${formattedPlanBlock}`.slice(0, 3000)
-    : rawMessage;
+  const globalSubmitRate = await checkSharedRateLimit({
+    key: "sub_global_hr",
+    limit: MAX_SUBMIT_GLOBAL_PER_HOUR,
+    windowMs: HOUR_WINDOW_MS,
+    env,
+    fetchImpl: kvFetch,
+  });
+  if (!globalSubmitRate.allowed) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        error: "The inquiry service is experiencing high traffic right now. Please try again shortly.",
+      },
+    };
+  }
+
+  // Legacy client-supplied servicePlan payloads are no longer accepted or appended.
+  const combinedMessage = rawMessage;
 
   // Duplicate payload check (blocks double-clicks / duplicate retries only after a successful save)
   const fingerprint = crypto
@@ -489,7 +575,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
     .update(`${rawEmail}|${rawInquiryType.toLowerCase()}|${combinedMessage.toLowerCase()}`)
     .digest("hex");
 
-  if (isDuplicateFingerprint(fingerprint)) {
+  if (await isDuplicateShared(fingerprint, DUPLICATE_WINDOW_MS, { env, fetchImpl: kvFetch })) {
     return {
       status: 409,
       body: {
@@ -560,7 +646,7 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
   }
 
   // Record duplicate guard immediately once DB save succeeds so email failures never trigger duplicate rows
-  recordDuplicateFingerprint(fingerprint);
+  await recordDuplicateShared(fingerprint, DUPLICATE_WINDOW_MS, { env, fetchImpl: kvFetch });
 
   const finalSubmissionId = persistence.submissionId || fallbackSubmissionId;
   const resDate = persistence.date || istNow.date;
@@ -631,7 +717,6 @@ export async function processInquiryPayload(rawData, clientIp = "unknown", optio
       time: resTime,
       timestamp: finalDateTime,
       inquiryType: rawInquiryType,
-      ...(validatedPlan ? { attachedPlanName: validatedPlan.planName } : {}),
       submissionStatus: persistence.status || fallbackStatus,
     },
   };

@@ -1,13 +1,17 @@
 import { processInquiryPayload } from "../server/inquiryHandler.js";
-import { getGroqConfigDiagnostics } from "../server/groqService.js";
 import { fetchGithubActivity } from "../server/githubHandler.js";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  getTrustedClientIp,
+  isAllowedOrigin,
+  isJsonContentType,
+} from "../server/requestSecurity.js";
 import { profileConfig } from "../config/profileConfig.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MAX_BODY_BYTES = 32 * 1024;
 const PLACEHOLDER_VALUE_REGEX =
   /^(my_gemini_api_key|gemini_api_key|your_?gemini_?api_?key(_here)?|my_groq_api_key|groq_api_key|your_?groq_?api_?key(_here)?|your_?api_?key(_here)?|paste_?.*|placeholder|replace_?.*)$/i;
 
@@ -66,12 +70,14 @@ function loadEnvFile() {
 
 loadEnvFile();
 
-function getClientIp(req) {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.length > 0) {
-    return fwd.split(",")[0].trim();
-  }
-  return req.socket?.remoteAddress || "unknown";
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function sendDevJson(res, status, body) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(body));
 }
 
 function handleInquiryRequest(req, res) {
@@ -82,78 +88,74 @@ function handleInquiryRequest(req, res) {
   }
 
   if (req.method !== "POST") {
-    res.statusCode = 405;
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+    sendDevJson(res, 405, { ok: false, error: "Method not allowed" });
     return;
   }
 
-  let body = "";
+  if (!isAllowedOrigin(req, process.env)) {
+    sendDevJson(res, 403, { ok: false, error: "Origin not allowed." });
+    return;
+  }
+
+  if (!isJsonContentType(req)) {
+    sendDevJson(res, 415, {
+      ok: false,
+      error: "Content-Type must be application/json.",
+    });
+    return;
+  }
+
+  const chunks = [];
   let size = 0;
   let aborted = false;
 
-  req.on("data", (chunk) => {
-    size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
+  req.on("error", () => {
+    if (!aborted && !res.headersSent) {
       aborted = true;
-      res.statusCode = 413;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ ok: false, error: "Payload too large." }));
+      sendDevJson(res, 400, { ok: false, error: "Request stream error." });
+    }
+  });
+
+  req.on("data", (chunk) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > DEFAULT_MAX_BODY_BYTES) {
+      aborted = true;
+      sendDevJson(res, 413, { ok: false, error: "Payload too large." });
       req.destroy();
       return;
     }
-    body += chunk;
+    chunks.push(buf);
   });
 
   req.on("end", async () => {
     if (aborted) return;
     const startTime = Date.now();
     try {
-      const contentType = String(req.headers["content-type"] || "").toLowerCase();
-      let parsed;
-      if (contentType.includes("application/x-www-form-urlencoded")) {
-        parsed = Object.fromEntries(new URLSearchParams(body || ""));
-      } else {
-        try {
-          parsed = JSON.parse(body || "{}");
-        } catch {
-          if (body && body.includes("=")) {
-            parsed = Object.fromEntries(new URLSearchParams(body));
-          } else {
-            throw new Error("Invalid JSON");
-          }
-        }
+      const body = Buffer.concat(chunks).toString("utf8");
+      const parsed = JSON.parse(body || "{}");
+      if (!isPlainObject(parsed)) {
+        sendDevJson(res, 400, {
+          ok: false,
+          error: "Request body must be a JSON object.",
+        });
+        return;
       }
-      const action = String(parsed?.action || "submit");
-      if (action === "draft_message" || action === "validate" || action === "improve") {
-        const groqDiag = getGroqConfigDiagnostics(process.env);
-        console.log(
-          `[dev-api] action=${action} env=${JSON.stringify({
-            groq: groqDiag.configured,
-            groqKeyStatus: groqDiag.keyStatus,
-            groqModel: groqDiag.configuredModel || groqDiag.primaryModel,
-          })}`
-        );
-      }
-      const result = await processInquiryPayload(parsed, getClientIp(req));
+
+      const action = typeof parsed.action === "string" ? parsed.action : "submit";
+      const result = await processInquiryPayload(parsed, getTrustedClientIp(req));
       if (action === "draft_message" || action === "validate" || action === "improve") {
         const aiStatus = result.body?.aiStatus ? ` aiStatus=${result.body.aiStatus}` : "";
         console.log(
           `[dev-api] action=${action} status=${result.status}${aiStatus} duration=${Date.now() - startTime}ms`
         );
       }
-      res.statusCode = result.status;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(result.body));
+      sendDevJson(res, result.status, result.body);
     } catch {
-      res.statusCode = 400;
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          ok: false,
-          error: "Invalid request payload.",
-        })
-      );
+      sendDevJson(res, 400, {
+        ok: false,
+        error: "Invalid request payload.",
+      });
     }
   });
 }
@@ -173,14 +175,10 @@ function mountApiMiddlewares(middlewares) {
     try {
       const url = new URL(req.url || "/", "http://localhost");
       const forceRefresh = url.searchParams.get("refresh") === "1";
-      const reposParam = url.searchParams.get("repos");
-      const repos = reposParam
-        ? reposParam.split(",").map((r) => r.trim()).filter(Boolean)
-        : profileConfig.selectedGithubRepos;
 
       const result = await fetchGithubActivity({
         username: profileConfig.githubUsername,
-        repos,
+        repos: profileConfig.selectedGithubRepos,
         forceRefresh,
       });
 

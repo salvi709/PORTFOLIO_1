@@ -4,6 +4,12 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { processInquiryPayload } from "./src/server/inquiryHandler.js";
 import { fetchGithubActivity } from "./src/server/githubHandler.js";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  getTrustedClientIp,
+  isAllowedOrigin,
+  isJsonContentType,
+} from "./src/server/requestSecurity.js";
 import { profileConfig } from "./src/config/profileConfig.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,7 +51,6 @@ loadOptionalEnvFiles();
 
 const DIST_DIR = path.resolve(__dirname, "dist");
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_BODY_BYTES = 32 * 1024;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -68,12 +73,23 @@ const MIME_TYPES = {
   ".webm": "video/webm",
 };
 
-function getClientIp(req) {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.length > 0) {
-    return fwd.split(",")[0].trim();
+const SECURITY_HEADERS = {
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+};
+
+function applySecurityHeaders(res) {
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+    res.setHeader(key, value);
   }
-  return req.socket?.remoteAddress || "unknown";
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function sendJson(res, status, data) {
@@ -82,6 +98,7 @@ function sendJson(res, status, data) {
 }
 
 const server = http.createServer(async (req, res) => {
+  applySecurityHeaders(res);
   let reqUrl;
   try {
     reqUrl = new URL(req.url || "/", "http://localhost");
@@ -102,46 +119,55 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    let body = "";
+    if (!isAllowedOrigin(req, process.env)) {
+      sendJson(res, 403, { ok: false, error: "Origin not allowed." });
+      return;
+    }
+
+    if (!isJsonContentType(req)) {
+      sendJson(res, 415, {
+        ok: false,
+        error: "Content-Type must be application/json.",
+      });
+      return;
+    }
+
+    const chunks = [];
     let size = 0;
     let aborted = false;
 
     req.on("error", () => {
-      if (!res.headersSent) {
+      if (!aborted && !res.headersSent) {
+        aborted = true;
         sendJson(res, 400, { ok: false, error: "Request stream error." });
       }
     });
 
     req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      if (size > DEFAULT_MAX_BODY_BYTES) {
         aborted = true;
         sendJson(res, 413, { ok: false, error: "Payload too large." });
         req.destroy();
         return;
       }
-      body += chunk;
+      chunks.push(buf);
     });
 
     req.on("end", async () => {
       if (aborted) return;
       try {
-        const contentType = String(req.headers["content-type"] || "").toLowerCase();
-        let parsed;
-        if (contentType.includes("application/x-www-form-urlencoded")) {
-          parsed = Object.fromEntries(new URLSearchParams(body || ""));
-        } else {
-          try {
-            parsed = JSON.parse(body || "{}");
-          } catch {
-            if (body && body.includes("=")) {
-              parsed = Object.fromEntries(new URLSearchParams(body));
-            } else {
-              throw new Error("Invalid JSON");
-            }
-          }
+        const body = Buffer.concat(chunks).toString("utf8");
+        const parsed = JSON.parse(body || "{}");
+        if (!isPlainObject(parsed)) {
+          sendJson(res, 400, {
+            ok: false,
+            error: "Request body must be a JSON object.",
+          });
+          return;
         }
-        const result = await processInquiryPayload(parsed, getClientIp(req));
+        const result = await processInquiryPayload(parsed, getTrustedClientIp(req));
         sendJson(res, result.status, result.body);
       } catch {
         sendJson(res, 400, { ok: false, error: "Invalid request payload." });
@@ -170,7 +196,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Static asset serving with strict path confinement inside DIST_DIR
-  const safeRelative = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.(\/|\\|$))+/, "");
+  let decodedPathname;
+  try {
+    decodedPathname = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Malformed URL path");
+    return;
+  }
+  const safeRelative = path.normalize(decodedPathname).replace(/^(\.\.(\/|\\|$))+/, "");
   let targetPath = path.resolve(DIST_DIR, safeRelative.replace(/^\/+/, ""));
   if (!targetPath.startsWith(DIST_DIR + path.sep) && targetPath !== DIST_DIR) {
     res.writeHead(403);

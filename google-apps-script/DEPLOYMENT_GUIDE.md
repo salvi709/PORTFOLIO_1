@@ -74,12 +74,17 @@ Add these server-side environment variables (never prefixed with `VITE_`):
 # Required for Google Apps Script backend (must end in /exec)
 GOOGLE_APPS_SCRIPT_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
 
+# Required for the secured Code.gs endpoint (minimum 16 characters; match Apps Script Script Property)
+APPS_SCRIPT_SHARED_SECRET=
+
 # Optional: send notification emails via Resend instead of Apps Script MailApp
 # When both RESEND_API_KEY and RESEND_FROM_EMAIL are set, Apps Script skips MailApp automatically
 RESEND_API_KEY=
 RESEND_FROM_EMAIL=
 CONTACT_RECIPIENT_EMAIL=draque.67907@gmail.com
 ```
+
+> **Security Setup**: In Apps Script, open **Project Settings → Script Properties** and add `APPS_SCRIPT_SHARED_SECRET` with a strong random value (at least 16 characters). Set the exact same value in your backend environment before republishing a **New version** under **Deploy → Manage deployments**. Requests without a matching secret are rejected.
 
 > **Note**: If you previously deployed `Code.gs` before `"Graphic design"` and `skipEmail` were added, republish a **New version** under **Deploy → Manage deployments**. The Vercel API also automatically bridges `"Graphic design"` safely to `"Other"` if an older deployment has not yet been updated.
 

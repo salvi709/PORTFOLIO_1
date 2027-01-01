@@ -1,188 +1,137 @@
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
 import {
-  createBendingPaperMaterial,
+  createOrbitPanelMaterial,
   createStudioEnvironment,
-  drawCardTexture,
+  drawOrbitPanelTexture,
 } from "./paperOrbitMaterials";
 import "../../styles/portrait-orbit.css";
 
 /**
- * Editable orbital items orbiting the hero portrait across 3 inclined elliptical rings.
+ * Exact 21st.dev Orbit Hero (`orbit-cards-hero.tsx`) single-cylinder ring geometry,
+ * tilt angle, perspective, revolution speed, and 14-panel placement around the portrait.
  *
- * Replace the music-mood cards below with your own favorite songs anytime
- * (just change `kicker`, `title`, and `progress` 0–100).
- * No audio auto-plays; progress bars are purely visual editorial accents.
+ * All content items are preserved verbatim; visual styling & orbital mechanics match
+ * Orbit Hero (`R=339`, `rotateX(15.7deg) rotateZ(-2.8deg)`, `rotateY(a)`, `46s` turn).
  */
-const RINGS = [
-  // Ring 0 — Upper crown / halo ring (above temples so face stays unobstructed)
-  { id: "upper", yOffset: 0.44, rx: 0.56, rz: 0.54, dropY: 0.14, tiltZ: -0.09, speedSign: 1 },
-  // Ring 1 — Mid torso / shoulders ring
-  { id: "mid", yOffset: -0.02, rx: 0.68, rz: 0.64, dropY: 0.18, tiltZ: 0.075, speedSign: -1 },
-  // Ring 2 — Lower body / hem sweep ring
-  { id: "lower", yOffset: -0.32, rx: 0.62, rz: 0.58, dropY: 0.15, tiltZ: -0.06, speedSign: 1 },
-];
+const STAGE_H = 981;
+const R_ORBIT = 339;
+const MAX_STEP_DEG = 3.4;
+const RING_SECONDS = 46;
+const RING_SPEED_RAD = (Math.PI * 2) / RING_SECONDS;
+const PERSPECTIVE_PX = 1980;
+const PATH_Y_CSS = -52;
+const PATH_RADIUS = R_ORBIT + 3;
+// CSS perspective-origin (907, 747) relative to ringwrap (729, 689)
+const PERSPECTIVE_ORIGIN_DX = 907 - 729; // +178px right
+const PERSPECTIVE_ORIGIN_DY = 747 - 689; // +58px down
 
-const ORBIT_ITEMS = [
-  // --- Upper crown ring ---
-  {
+// Exact Orbit Hero FOV matching CSS perspective: 1980px on 981px stage height
+const CAMERA_FOV = (2 * Math.atan(STAGE_H / (2 * PERSPECTIVE_PX)) * 180) / Math.PI; // ~27.82deg
+const CAMERA_Z = 10.5;
+
+// Exact tilt angles converted from CSS (+Y down) to Three.js (+Y up):
+// CSS rotateX(+15.7deg) rotateZ(-2.8deg) => Three.js Rx(-15.7deg) * Rz(+2.8deg)
+const TILT_X_RAD = -THREE.MathUtils.degToRad(15.7);
+const TILT_Z_RAD = -THREE.MathUtils.degToRad(-2.8);
+
+const ORBIT_ITEMS_BY_ID = {
+  "identity-build-create": {
     id: "identity-build-create",
     type: "identity",
-    ring: 0,
-    angle: -0.58,
-    speed: 0.22,
-    floatAmp: 0.026,
-    floatFreq: 0.9,
-    floatPhase: 0.4,
     kicker: "IDENTITY",
     textPrefix: "BUILD",
     textAccent: " × CREATE",
   },
-  {
+  "music-minimal-score": {
     id: "music-minimal-score",
     type: "music",
-    ring: 0,
-    angle: 1.52,
-    speed: 0.22,
-    floatAmp: 0.032,
-    floatFreq: 0.78,
-    floatPhase: 2.1,
     kicker: "AUDIO MOOD",
     title: "Minimal Score",
     progress: 62,
   },
-  {
+  "skill-creative-dev": {
     id: "skill-creative-dev",
     type: "skill",
-    ring: 0,
-    angle: 3.62,
-    speed: 0.22,
-    floatAmp: 0.025,
-    floatFreq: 0.85,
-    floatPhase: 4.0,
     index: "01",
     label: "Creative Dev",
   },
-
-  // --- Mid torso ring ---
-  {
+  "skill-react": {
     id: "skill-react",
     type: "skill",
-    ring: 1,
-    angle: 0.25,
-    speed: 0.25,
-    floatAmp: 0.03,
-    floatFreq: 0.74,
-    floatPhase: 1.1,
     index: "02",
     label: "React · Frontend",
   },
-  {
+  "music-late-night": {
     id: "music-late-night",
     type: "music",
-    ring: 1,
-    angle: 1.82,
-    speed: 0.25,
-    floatAmp: 0.036,
-    floatFreq: 0.82,
-    floatPhase: 2.8,
     kicker: "PLAYLIST",
     title: "Late-Night Edits",
     progress: 48,
   },
-  {
+  "identity-creative-dev": {
     id: "identity-creative-dev",
     type: "identity",
-    ring: 1,
-    angle: 3.38,
-    speed: 0.25,
-    floatAmp: 0.028,
-    floatFreq: 0.7,
-    floatPhase: 4.6,
     kicker: "APPROACH",
     textPrefix: "Design × ",
     textAccent: "Tech",
   },
-  {
+  "skill-uiux-figma": {
     id: "skill-uiux-figma",
     type: "skill",
-    ring: 1,
-    angle: 4.95,
-    speed: 0.25,
-    floatAmp: 0.032,
-    floatFreq: 0.79,
-    floatPhase: 0.2,
     index: "03",
     label: "UI/UX · Figma",
   },
-
-  // --- Lower body ring ---
-  {
+  "skill-video-editing": {
     id: "skill-video-editing",
     type: "skill",
-    ring: 2,
-    angle: 0.55,
-    speed: 0.195,
-    floatAmp: 0.026,
-    floatFreq: 0.68,
-    floatPhase: 1.7,
     index: "04",
     label: "Video Editing",
   },
-  {
+  "music-soundscapes": {
     id: "music-soundscapes",
     type: "music",
-    ring: 2,
-    angle: 2.65,
-    speed: 0.195,
-    floatAmp: 0.032,
-    floatFreq: 0.72,
-    floatPhase: 3.4,
     kicker: "SOUNDTRACK",
     title: "Natural Soundscapes",
     progress: 74,
   },
-  {
+  "identity-creative-dir": {
     id: "identity-creative-dir",
     type: "identity",
-    ring: 2,
-    angle: 4.72,
-    speed: 0.195,
-    floatAmp: 0.026,
-    floatFreq: 0.76,
-    floatPhase: 5.1,
     kicker: "CRAFT",
     textPrefix: "Creative ",
     textAccent: "Direction",
   },
-];
-
-// Compact mobile subset keeps the phone hero crisp, legible, and uncrowded
-const MOBILE_VISIBLE_IDS = new Set([
-  "identity-build-create",
-  "music-late-night",
-  "skill-react",
-  "skill-uiux-figma",
-  "skill-video-editing",
-  "music-soundscapes",
-]);
-
-const CARD_DIMS = {
-  music: { w: 0.94, h: 0.40 },
-  skill: { w: 0.78, h: 0.252 },
-  identity: { w: 0.86, h: 0.332 },
 };
 
-const CAMERA_Z = 10.5;
-const CAMERA_FOV = 26;
+// Exact 14-panel table `P` from 21st.dev Orbit Hero: [phiDeg, arcDeg, yCss, heightPx, kind, itemId]
+const ORBIT_PANELS = [
+  { phi: -18.1, arc: 33.5, y: -34.3, h: 84.2, kind: "card", itemId: "identity-build-create" },
+  { phi: -4.9, arc: 29.2, y: 102, h: 74.5, kind: "card", itemId: "music-minimal-score" },
+  { phi: 47.3, arc: 38.9, y: 43.6, h: 74.1, kind: "card", itemId: "skill-react" },
+  { phi: -41.5, arc: 29.6, y: 86.4, h: 89.7, kind: "card", itemId: "skill-creative-dev" },
+  { phi: 44.3, arc: 29.0, y: 157.6, h: 75.6, kind: "card", itemId: "music-late-night" },
+  { phi: -103.8, arc: 24.0, y: -30, h: 92.0, kind: "card", itemId: "skill-uiux-figma" },
+  { phi: 112.6, arc: 20.8, y: -22, h: 90.0, kind: "drk", itemId: null },
+  { phi: -105.2, arc: 21.0, y: 90.9, h: 73.0, kind: "card", itemId: "skill-video-editing" },
+  { phi: -127.3, arc: 16.0, y: 72.5, h: 78.0, kind: "glass", itemId: null },
+  { phi: 115.5, arc: 25.0, y: 120, h: 70.0, kind: "card", itemId: "music-soundscapes" },
+  { phi: 150.0, arc: 22.0, y: -30, h: 92.0, kind: "card", itemId: "identity-creative-dev" },
+  { phi: 178.0, arc: 26.0, y: 70, h: 84.0, kind: "card", itemId: "identity-creative-dir" },
+  { phi: -150.0, arc: 22.0, y: -25, h: 100.0, kind: "glass", itemId: null },
+  { phi: -175.0, arc: 18.0, y: 150, h: 50.0, kind: "glass", itemId: null },
+].map((p) => ({
+  ...p,
+  phiRad: THREE.MathUtils.degToRad(p.phi),
+  arcRad: THREE.MathUtils.degToRad(p.arc),
+  wPx: R_ORBIT * THREE.MathUtils.degToRad(p.arc),
+}));
 
 // Reusable module-scope math objects (zero GC pressure inside the animation loop)
 const _ndc = new THREE.Vector2();
 const _raycaster = new THREE.Raycaster();
 const _backPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
 const _frontPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-const _rimColor = new THREE.Color(0xffffff);
-const _hoverColor = new THREE.Color(0xf0abfc);
 
 function detectSoftwareWebGL() {
   try {
@@ -199,39 +148,56 @@ function detectSoftwareWebGL() {
   }
 }
 
-function buildRingTrack(ring, radiusScaleX, radiusScaleY, dropScale, segments = 96) {
+/**
+ * Builds a rigid cylindrical strip mesh matching OrbitHero's exact MAXSTEP = 3.4deg
+ * strip placement on radius R at angle phi and vertical offset y (CSS +Y down -> Three -Y).
+ */
+function buildCylinderPanelGeometry(radius, phiRad, arcRad, yCss, heightPx, maxStepDeg = MAX_STEP_DEG) {
+  const arcDeg = THREE.MathUtils.radToDeg(arcRad);
+  const segsX = Math.max(2, Math.ceil(arcDeg / maxStepDeg));
+  const geo = new THREE.PlaneGeometry(1, 1, segsX, 1);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const norm = geo.attributes.normal;
+
+  for (let i = 0; i < pos.count; i++) {
+    const u = uv.getX(i); // 0 = left edge, 1 = right edge
+    const v = uv.getY(i); // 0 = bottom edge, 1 = top edge
+    const theta = phiRad + (u - 0.5) * arcRad;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    pos.setXYZ(i, radius * sinT, -yCss + (v - 0.5) * heightPx, radius * cosT);
+    norm.setXYZ(i, sinT, 0, cosT);
+  }
+  pos.needsUpdate = true;
+  norm.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Builds the exact hairline circular `.path` arc from OrbitHero:
+ * `translateY(-52px) rotateX(90deg)` with `clip-path: inset(0 0 50% 0)` (rear half behind portrait).
+ */
+function buildRearPathArc(segments = 96) {
   const pts = [];
-  const tiltZ = ring.tiltZ;
-  const cosZ = Math.cos(tiltZ);
-  const sinZ = Math.sin(tiltZ);
-  for (let i = 0; i < segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    const bx = Math.cos(a) * radiusScaleX;
-    const by = Math.sin(a) * dropScale;
-    const bz = Math.sin(a) * radiusScaleY;
-    pts.push(new THREE.Vector3(bx * cosZ - by * sinZ, bx * sinZ + by * cosZ, bz));
+  for (let i = 0; i <= segments; i++) {
+    const theta = Math.PI * 0.5 + (i / segments) * Math.PI; // z <= 0 rear arc
+    pts.push(
+      new THREE.Vector3(
+        PATH_RADIUS * Math.sin(theta),
+        -PATH_Y_CSS, // CSS -52px => Three.js +52 up
+        PATH_RADIUS * Math.cos(theta)
+      )
+    );
   }
   const geo = new THREE.BufferGeometry().setFromPoints(pts);
   const mat = new THREE.LineBasicMaterial({
-    color: 0x18181a,
+    color: 0x1e1e1e,
     transparent: true,
     opacity: 0,
     depthWrite: false,
   });
-  return new THREE.LineLoop(geo, mat);
-}
-
-function computeBurstMultiplier(t) {
-  if (t < 0 || t >= 3.0) return 1.0;
-  // Phase A: Energetic fast burst (~3.2x -> 4.6x -> 3.6x over ~1.25s)
-  if (t < 0.14) {
-    return 3.2 + 1.4 * (1 - Math.pow(1 - t / 0.14, 2));
-  }
-  if (t < 1.25) {
-    return 4.6 - 1.0 * ((t - 0.14) / 1.11);
-  }
-  // Phase B: Smooth momentum-based ease-out deceleration (3.6x -> 1.0x over ~1.75s)
-  return 1.0 + 2.6 * Math.pow(1 - (t - 1.25) / 1.75, 2.7);
+  return new THREE.Line(geo, mat);
 }
 
 export default function PortraitOrbit({ heroRef, portraitRef }) {
@@ -253,7 +219,6 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
     const compactMQ = window.matchMedia("(max-width: 699px)");
     const reducedMQ = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    // Renderer configured cleanly for transparent alpha + dual-pass z=0 silhouette clipping
     const renderer = new THREE.WebGLRenderer({
       canvas: frontCanvas,
       alpha: true,
@@ -263,131 +228,105 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     renderer.setClearColor(0x000000, 0);
     renderer.autoClear = false;
     renderer.localClippingEnabled = false;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.5, 40);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.5, 45);
     camera.position.set(0, 0, CAMERA_Z);
 
     const envTexture = createStudioEnvironment(renderer);
     scene.environment = envTexture;
 
-    // Warm key / cool fill / subtle backlight studio rig matching the light editorial paper hero
-    const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.55);
+    // Clean studio light rig preserving crisp light frosted glass contrast
+    const keyLight = new THREE.DirectionalLight(0xfffdf9, 1.48);
     keyLight.position.set(-4.2, 3.0, 5.2);
-    const fillLight = new THREE.DirectionalLight(0xb8c8f5, 0.55);
+    const fillLight = new THREE.DirectionalLight(0xd2daf0, 0.62);
     fillLight.position.set(4.5, -1.6, 3.5);
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.72);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.78);
     rimLight.position.set(1.8, 2.2, -5.0);
-    const hemiLight = new THREE.HemisphereLight(0xf7f5ef, 0x26262a, 0.52);
+    const hemiLight = new THREE.HemisphereLight(0xfaf9f6, 0x3a3a3d, 0.65);
     scene.add(keyLight, fillLight, rimLight, hemiLight);
 
+    // Exact OrbitHero hierarchy:
+    // orbitRoot (positioned at ringwrap relative to portrait)
+    //   └── orbitTiltGroup (rotateX(-15.7deg) rotateZ(+2.8deg) — CSS rotateX(15.7deg) rotateZ(-2.8deg))
+    //         ├── pathArc (non-spinning rear hairline arc at translateY(-52px))
+    //         └── spinGroup (rotateY(a) — continuous 46s revolution)
+    //               └── 14 cylindrical panel meshes
     const orbitRoot = new THREE.Group();
+    const orbitTiltGroup = new THREE.Group();
+    orbitTiltGroup.rotation.order = "XZY";
+    orbitTiltGroup.rotation.set(TILT_X_RAD, 0, TILT_Z_RAD);
+    const spinGroup = new THREE.Group();
+
+    const pathArc = buildRearPathArc(96);
+    orbitTiltGroup.add(pathArc);
+    orbitTiltGroup.add(spinGroup);
+    orbitRoot.add(orbitTiltGroup);
     scene.add(orbitRoot);
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
-
-    // Shared curved card geometries (reused per card type for minimal GPU memory)
-    const geometries = {
-      music: new THREE.PlaneGeometry(CARD_DIMS.music.w, CARD_DIMS.music.h, 30, 14),
-      skill: new THREE.PlaneGeometry(CARD_DIMS.skill.w, CARD_DIMS.skill.h, 24, 10),
-      identity: new THREE.PlaneGeometry(CARD_DIMS.identity.w, CARD_DIMS.identity.h, 28, 12),
-    };
-
-    const ringTracks = RINGS.map((ring) => {
-      const line = buildRingTrack(ring, ring.rx, ring.rz, ring.dropY);
-      orbitRoot.add(line);
-      return line;
-    });
-
-    const cardEntries = [];
+    const panelEntries = [];
     const rayTargets = [];
-    const disposables = [envTexture, geometries.music, geometries.skill, geometries.identity];
+    const disposables = [envTexture];
 
-    ORBIT_ITEMS.forEach((item, index) => {
-      const dims = CARD_DIMS[item.type];
-      const frontTex = drawCardTexture(item, "front", maxAnisotropy);
-      const backTex = drawCardTexture(item, "back", maxAnisotropy);
+    ORBIT_PANELS.forEach((panel, index) => {
+      const item = panel.itemId ? ORBIT_ITEMS_BY_ID[panel.itemId] : null;
+      const frontTex = drawOrbitPanelTexture(panel, item, "front", maxAnisotropy);
+      const backTex = drawOrbitPanelTexture(panel, item, "back", maxAnisotropy);
 
-      // Shared uniform object keeps front face and slightly-recessed back face bending in exact lockstep
-      const uniforms = {
-        uTime: { value: 0 },
-        uBend: { value: 0.12 },
-        uWaveAmp: { value: 0.09 },
-        uPhase: { value: item.floatPhase * 1.4 },
-        uFreq: { value: 3.1 },
-        uTwist: { value: 0.9 },
-        uSize: { value: new THREE.Vector2(dims.w, dims.h) },
-        uRim: { value: item.type === "skill" ? 0.34 : 0.62 },
-        uRimA: { value: item.type === "skill" ? 0.42 : 0.72 },
-        uSpecA: { value: 0.14 },
-        uHover: { value: 0 },
-        uRimCol: { value: _rimColor.clone() },
-        uHoverCol: { value: _hoverColor.clone() },
-      };
+      const frontGeo = buildCylinderPanelGeometry(R_ORBIT, panel.phiRad, panel.arcRad, panel.y, panel.h);
+      const backGeo = buildCylinderPanelGeometry(R_ORBIT - 1.5, panel.phiRad, panel.arcRad, panel.y, panel.h);
 
-      const isSkill = item.type === "skill";
-      const frontMat = createBendingPaperMaterial({
+      const frontMat = createOrbitPanelMaterial({
         map: frontTex,
         side: THREE.FrontSide,
-        uniforms,
-        isSkill,
         isBackFace: false,
+        isDark: panel.kind === "drk",
       });
-      const backMat = createBendingPaperMaterial({
+      const backMat = createOrbitPanelMaterial({
         map: backTex,
         side: THREE.BackSide,
-        uniforms,
-        isSkill,
         isBackFace: true,
+        isDark: false,
       });
-      disposables.push(frontMat, backMat);
 
-      const group = new THREE.Group();
-      const geo = geometries[item.type];
-      const frontMesh = new THREE.Mesh(geo, frontMat);
-      const backMesh = new THREE.Mesh(geo, backMat);
-      // Thin physical card separation eliminates z-fighting & gives honest edge thickness on turn
-      backMesh.position.z = -0.011;
+      const frontMesh = new THREE.Mesh(frontGeo, frontMat);
+      const backMesh = new THREE.Mesh(backGeo, backMat);
+      frontMesh.userData.panelIndex = index;
+      backMesh.userData.panelIndex = index;
 
-      frontMesh.userData.cardIndex = index;
-      backMesh.userData.cardIndex = index;
-      rayTargets.push(frontMesh, backMesh);
+      spinGroup.add(frontMesh, backMesh);
+      if (item) {
+        rayTargets.push(frontMesh);
+      }
 
-      group.add(frontMesh, backMesh);
-      orbitRoot.add(group);
-
-      cardEntries.push({
+      disposables.push(frontGeo, backGeo, frontMat, backMat);
+      panelEntries.push({
+        panel,
         item,
-        group,
         frontMesh,
         backMesh,
         frontMat,
         backMat,
-        uniforms,
         frontTex,
         backTex,
-        angle: item.angle,
-        focus: 0,
+        ctFade: 1,
       });
     });
 
     const redrawCardFonts = () => {
       if (disposed) return;
-      cardEntries.forEach((entry) => {
-        const nextFront = drawCardTexture(entry.item, "front", maxAnisotropy);
-        const nextBack = drawCardTexture(entry.item, "back", maxAnisotropy);
+      panelEntries.forEach((entry) => {
+        if (!entry.item) return;
+        const nextFront = drawOrbitPanelTexture(entry.panel, entry.item, "front", maxAnisotropy);
         entry.frontMat.map = nextFront;
-        entry.backMat.map = nextBack;
         entry.frontMat.needsUpdate = true;
-        entry.backMat.needsUpdate = true;
         entry.frontTex.dispose();
-        entry.backTex.dispose();
         entry.frontTex = nextFront;
-        entry.backTex = nextBack;
       });
       if (reducedMQ.matches) {
         renderStaticReduced();
@@ -398,11 +337,10 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       frameId: 0,
       isTimeout: false,
       lastTime: 0,
-      elapsed: 0,
+      spinRad: 0,
       active: heroEl.dataset.floating === "true",
       orbitTriggered: false,
       orbitExit: heroEl.dataset.orbitExit === "true",
-      burstElapsed: -1,
       inView: true,
       docVisible: !document.hidden,
       fade: 0,
@@ -420,11 +358,9 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       portraitCenterY: 0,
       visH: 1,
       visW: 1,
-      orbitScale: 1,
-      baseRxMul: 1,
+      unitScale: 0.004,
       cleared: true,
       lastDpr: 0,
-      lastGeoKey: "",
       heroRect: null,
       portraitRect: null,
       rectDirty: true,
@@ -471,7 +407,18 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.frameId = window.setTimeout(poll, 5);
     };
 
-    const syncPortraitGeometry = (forceGeo = false) => {
+    const applyOffAxisPerspective = (camX, camY) => {
+      camera.position.set(camX, camY, CAMERA_Z);
+      camera.aspect = state.heroWidth / state.heroHeight;
+      camera.updateProjectionMatrix();
+      // Exact CSS perspective-origin projection:
+      // leaves z=0 screen positions unchanged while shifting z!=0 vanishing point to (camX, camY)
+      camera.projectionMatrix.elements[8] = (-2 * camX) / state.visW;
+      camera.projectionMatrix.elements[9] = (-2 * camY) / state.visH;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    };
+
+    const syncPortraitGeometry = () => {
       const hr = heroEl.getBoundingClientRect();
       const pr = portraitEl.getBoundingClientRect();
       state.heroRect = hr;
@@ -482,10 +429,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       const vh = Math.max(1, Math.round(hr.height));
       const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 
-      const canvasNeedsResize =
-        vw !== state.heroWidth || vh !== state.heroHeight || dpr !== state.lastDpr;
-
-      if (canvasNeedsResize) {
+      if (vw !== state.heroWidth || vh !== state.heroHeight || dpr !== state.lastDpr) {
         state.heroWidth = vw;
         state.heroHeight = vh;
         state.lastDpr = dpr;
@@ -496,13 +440,9 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         backCanvas.width = Math.round(vw * dpr);
         backCanvas.height = Math.round(vh * dpr);
 
-        camera.aspect = vw / vh;
-        camera.updateProjectionMatrix();
-
         const visH = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) * 0.5);
-        const visW = visH * camera.aspect;
         state.visH = visH;
-        state.visW = visW;
+        state.visW = visH * (vw / vh);
       }
 
       const px = pr.left - hr.left + pr.width * 0.5;
@@ -512,37 +452,25 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.portraitW = (pr.width / vw) * state.visW;
       state.portraitH = (pr.height / vh) * state.visH;
 
-      orbitRoot.position.set(state.portraitCenterX, state.portraitCenterY, 0);
-
       const isCompact = compactMQ.matches;
-      const rawScale = state.portraitH / (isCompact ? 2.45 : 3.45);
-      state.orbitScale = THREE.MathUtils.clamp(rawScale, 0.52, 1.35);
-      state.baseRxMul = isCompact
-        ? Math.min(1.0, (state.visW * 0.34) / Math.max(0.01, state.portraitW * 1.15))
-        : 1.0;
+      // Scale OrbitHero's exact 339px cylinder proportionally to viewport while ensuring
+      // clean wrapping around the portrait and zero horizontal overflow on mobile.
+      const scaleByStage = state.visH / STAGE_H;
+      const scaleByViewportW = (state.visW * (isCompact ? 0.41 : 0.36)) / R_ORBIT;
+      const scaleByPortraitW = (state.portraitW * (isCompact ? 0.90 : 0.92)) / R_ORBIT;
+      state.unitScale = Math.min(scaleByStage, scaleByViewportW, scaleByPortraitW);
 
-      const geoKey = `${state.portraitW.toFixed(2)}|${state.portraitH.toFixed(2)}|${state.baseRxMul.toFixed(3)}|${isCompact ? 1 : 0}`;
-      if (forceGeo || canvasNeedsResize || geoKey !== state.lastGeoKey) {
-        state.lastGeoKey = geoKey;
-        ringTracks.forEach((line, idx) => {
-          const ring = RINGS[idx];
-          const rx = state.portraitW * ring.rx * 1.45 * state.baseRxMul;
-          const rz = rx * (ring.rz / ring.rx);
-          const dropY = state.portraitH * ring.dropY * 0.42;
-          const cosZ = Math.cos(ring.tiltZ);
-          const sinZ = Math.sin(ring.tiltZ);
-          const pos = line.geometry.attributes.position;
-          for (let i = 0; i < pos.count; i++) {
-            const a = (i / pos.count) * Math.PI * 2;
-            const bx = Math.cos(a) * rx;
-            const by = Math.sin(a) * dropY;
-            const bz = Math.sin(a) * rz;
-            pos.setXYZ(i, bx * cosZ - by * sinZ, bx * sinZ + by * cosZ, bz);
-          }
-          pos.needsUpdate = true;
-          line.position.y = state.portraitH * ring.yOffset;
-        });
-      }
+      // Anchor cylinder ring slightly below portrait center (chin/collarbone/shoulders zone)
+      // so face & eyes stay heroically unobstructed at every orbital angle 0..360deg.
+      const pivotX = state.portraitCenterX;
+      const pivotY = state.portraitCenterY - state.portraitH * (isCompact ? 0.06 : 0.08);
+      orbitRoot.position.set(pivotX, pivotY, 0);
+      orbitRoot.scale.setScalar(state.unitScale);
+
+      // Exact CSS perspective-origin relative to ringwrap: (+178px, +58px down)
+      const ox = isCompact ? 0 : PERSPECTIVE_ORIGIN_DX * state.unitScale;
+      const oy = -PERSPECTIVE_ORIGIN_DY * state.unitScale;
+      applyOffAxisPerspective(pivotX + ox, pivotY + oy);
 
       if (reducedMQ.matches) {
         renderStaticReduced();
@@ -550,18 +478,18 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
     };
 
     const resize = () => {
-      syncPortraitGeometry(true);
+      syncPortraitGeometry();
     };
 
     const renderSplitDepthPasses = () => {
-      // Pass 1: EVERYTHING behind z = 0 (occluded naturally by the live portrait video at z-index: 2)
+      // Pass 1: EVERYTHING behind z = 0 (occluded naturally behind portrait video at z-index: 2)
       renderer.clippingPlanes = [_backPlane];
       renderer.clear();
       renderer.render(scene, camera);
       backCtx.clearRect(0, 0, backCanvas.width, backCanvas.height);
       backCtx.drawImage(frontCanvas, 0, 0);
 
-      // Pass 2: EVERYTHING in front of z = 0 (rendered over the portrait at z-index: 4)
+      // Pass 2: EVERYTHING in front of z = 0 (rendered crisply over portrait at z-index: 4)
       renderer.clippingPlanes = [_frontPlane];
       renderer.clear();
       renderer.render(scene, camera);
@@ -575,40 +503,26 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.cleared = true;
     };
 
+    const applyPanelVisibility = (fade, spinRad, dt) => {
+      pathArc.material.opacity = fade * 0.15;
+      const ctStep = dt > 0 ? 1 - Math.exp(-8.5 * dt) : 1;
+
+      for (let i = 0; i < panelEntries.length; i++) {
+        const entry = panelEntries[i];
+        // Exact OrbitHero back-face flip condition: cos(phi + a) < 0.02
+        const isBack = Math.cos(entry.panel.phiRad + spinRad) < 0.02;
+        const targetCt = isBack ? 0 : 1;
+        entry.ctFade += (targetCt - entry.ctFade) * ctStep;
+
+        entry.frontMat.opacity = fade * (isBack ? entry.ctFade * 0.35 : 1);
+        entry.backMat.opacity = fade;
+      }
+    };
+
     const renderStaticReduced = () => {
       clearFrameTimer();
-      const isCompact = compactMQ.matches;
-      const slots = [
-        { side: -1, y: 0.25, yaw: 0.28, bend: 0.16 },
-        { side: 1, y: 0.28, yaw: -0.28, bend: 0.16 },
-        { side: -1, y: -0.02, yaw: 0.22, bend: 0.14 },
-        { side: 1, y: -0.05, yaw: -0.22, bend: 0.14 },
-        { side: -1, y: -0.32, yaw: 0.26, bend: 0.16 },
-        { side: 1, y: -0.30, yaw: -0.26, bend: 0.16 },
-      ];
-      ringTracks.forEach((line) => {
-        line.material.opacity = 0;
-      });
-      let sIdx = 0;
-      cardEntries.forEach((entry) => {
-        const show =
-          (!isCompact || MOBILE_VISIBLE_IDS.has(entry.item.id)) && sIdx < slots.length;
-        entry.group.visible = show;
-        if (!show) return;
-        const slot = slots[sIdx++];
-        entry.group.position.set(
-          slot.side * state.portraitW * (isCompact ? 0.62 : 0.85),
-          state.portraitH * slot.y,
-          0.35
-        );
-        entry.group.rotation.set(0.05, slot.yaw, slot.side * -0.04);
-        entry.group.scale.setScalar(state.orbitScale * (isCompact ? 0.72 : 0.88));
-        entry.uniforms.uBend.value = slot.bend;
-        entry.uniforms.uWaveAmp.value = 0.02;
-        entry.uniforms.uTime.value = 1.4;
-        entry.frontMat.opacity = 0.96;
-        entry.backMat.opacity = 0.96;
-      });
+      spinGroup.rotation.y = 0;
+      applyPanelVisibility(1, 0, 0);
       renderSplitDepthPasses();
     };
 
@@ -623,15 +537,10 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       _ndc.y = -(((state.pointerClientY - hr.top) / Math.max(1, hr.height)) * 2 - 1);
       _raycaster.setFromCamera(_ndc, camera);
       const hits = _raycaster.intersectObjects(rayTargets, false);
-      // Only let visible front-facing (z >= -0.05) cards capture hover so hidden back cards don't hijack cursor
       let found = -1;
       for (let i = 0; i < hits.length; i++) {
-        const obj = hits[i].object;
-        const idx = obj.userData.cardIndex;
-        const entry = cardEntries[idx];
-        if (!entry || !entry.group.visible) continue;
         if (hits[i].point.z >= 0) {
-          found = idx;
+          found = hits[i].object.userData.panelIndex;
           break;
         }
       }
@@ -650,7 +559,6 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
 
       const dt = state.lastTime ? Math.min(0.05, (now - state.lastTime) / 1000) : 0.016;
       state.lastTime = now;
-      state.elapsed += dt;
 
       const shouldRun =
         (state.active || (state.orbitTriggered && !state.orbitExit)) &&
@@ -658,22 +566,8 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         state.docVisible &&
         heroEl.getAttribute("aria-hidden") !== "true";
 
-      let burstMul = 1.0;
-      if (shouldRun && state.burstElapsed >= 0) {
-        burstMul = computeBurstMultiplier(state.burstElapsed);
-        state.burstElapsed += dt;
-        if (state.burstElapsed >= 3.0) {
-          state.burstElapsed = -1;
-        }
-      }
-
       const targetFade = shouldRun ? 1 : 0;
-      const fadeLambda =
-        targetFade > state.fade
-          ? state.burstElapsed >= 0 && state.burstElapsed < 0.8
-            ? 5.6
-            : 3.5
-          : 4.6;
+      const fadeLambda = targetFade > state.fade ? 3.2 : 4.4;
       state.fade += (targetFade - state.fade) * (1 - Math.exp(-fadeLambda * dt));
 
       if (!shouldRun && state.fade < 0.004) {
@@ -684,7 +578,7 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       }
 
       if (state.rectDirty) {
-        syncPortraitGeometry(false);
+        syncPortraitGeometry();
       }
 
       if (state.pointerDirty) {
@@ -692,112 +586,20 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         updateHoverRaycast();
       }
 
-      // Smoothly slow entire orbital system to ~35% while hovering over portrait/body
-      const targetGlobalSpeed =
-        finePointerMQ.matches && state.portraitHovered ? 0.35 : 1.0;
-      state.globalSpeed +=
-        (targetGlobalSpeed - state.globalSpeed) * (1 - Math.exp(-4.8 * dt));
+      // Gentle hover slowdown while preserving the single unified rigid ring revolution
+      const targetSpeed =
+        finePointerMQ.matches && (state.hoveredIndex >= 0 || state.portraitHovered) ? 0.32 : 1.0;
+      state.globalSpeed += (targetSpeed - state.globalSpeed) * (1 - Math.exp(-5.0 * dt));
 
-      const isCompact = compactMQ.matches;
-      const expansion = 0.84 + 0.16 * state.fade;
-      const trackOpacity = state.fade * (isCompact ? 0.09 : 0.15);
+      // Exact OrbitHero rotation: spinGroup.rotation.y advances at 360deg / 46s
+      state.spinRad += RING_SPEED_RAD * state.globalSpeed * dt;
+      spinGroup.rotation.y = state.spinRad;
 
-      for (let i = 0; i < ringTracks.length; i++) {
-        ringTracks[i].material.opacity = trackOpacity;
-      }
+      // Subtle scale entrance paired with the existing one-time scroll reveal
+      const expansion = 0.88 + 0.12 * state.fade;
+      orbitRoot.scale.setScalar(state.unitScale * expansion);
 
-      for (let i = 0; i < cardEntries.length; i++) {
-        const entry = cardEntries[i];
-        const { item, group, uniforms, frontMat, backMat } = entry;
-        const visible = !isCompact || MOBILE_VISIBLE_IDS.has(item.id);
-        group.visible = visible;
-        if (!visible) continue;
-
-        const isHovered = finePointerMQ.matches && state.hoveredIndex === i;
-        const targetFocus = isHovered ? 1 : 0;
-        entry.focus += (targetFocus - entry.focus) * (1 - Math.exp(-7.0 * dt));
-        const focus = entry.focus;
-
-        // Individual hovered card slows smoothly to ~10% of its normal orbital speed
-        const localSpeed = 1 - 0.9 * focus;
-        const ring = RINGS[item.ring];
-        entry.angle += item.speed * ring.speedSign * state.globalSpeed * localSpeed * burstMul * dt;
-
-        const theta = entry.angle;
-        const cosT = Math.cos(theta);
-        const sinT = Math.sin(theta);
-
-        // True 3D inclined ellipse centered on portrait body
-        const rx = state.portraitW * ring.rx * 1.45 * state.baseRxMul * expansion;
-        const rz = rx * (ring.rz / ring.rx);
-        const dropY = state.portraitH * ring.dropY * 0.42 * expansion;
-
-        const bx = cosT * rx;
-        const by = sinT * dropY;
-        const bz = sinT * rz;
-
-        const cosZ = Math.cos(ring.tiltZ);
-        const sinZ = Math.sin(ring.tiltZ);
-        const rxPos = bx * cosZ - by * sinZ;
-        const ryPos = bx * sinZ + by * cosZ;
-        const floatY =
-          Math.sin(state.elapsed * item.floatFreq + item.floatPhase) *
-          item.floatAmp *
-          state.orbitScale *
-          (1 - focus * 0.65);
-
-        // Subtle forward nudge on hover focus without breaking the orbit
-        const zOut = bz + focus * 0.42;
-        group.position.set(rxPos, state.portraitH * ring.yOffset + ryPos + floatY, zOut);
-
-        // Natural outward-facing cylindrical orientation (no sudden 180° flips!):
-        // front (+PI/2) faces camera (yaw=0), sides turn progressively away (±90°),
-        // rear (-PI/2) faces away showing the frosted reverse paper surface (±180°).
-        const orbitYaw = Math.atan2(cosT * rx, sinT * rz);
-        const gentleFrontPitch = 0.08 * (1 - focus * 0.75) * cosT;
-        const ringPitch = -0.14 * sinT * (1 - focus * 0.7);
-        const hoverYawBias = focus > 0.001 ? THREE.MathUtils.lerp(orbitYaw, 0, focus * 0.55) : orbitYaw;
-
-        group.rotation.order = "YXZ";
-        group.rotation.y = hoverYawBias;
-        group.rotation.x = ringPitch + gentleFrontPitch;
-        group.rotation.z = ring.tiltZ * 0.65 * (1 - focus * 0.8);
-
-        // Dynamic ThreeDPaper bending:
-        // Nearly flat when directly facing the camera in front, progressively curving/bending
-        // as the card rotates along the sides toward and behind the portrait!
-        const sideTurn = Math.abs(cosT);
-        const rearTurn = Math.max(0, -sinT);
-        const dynamicBend =
-          (0.08 + 0.64 * Math.pow(sideTurn, 1.35) + 0.28 * rearTurn) * (1 - 0.72 * focus);
-
-        const burstEnergy = Math.max(0, Math.min(1, (burstMul - 1) / 3.6));
-        uniforms.uTime.value = state.elapsed;
-        uniforms.uBend.value = dynamicBend;
-        uniforms.uWaveAmp.value = (0.045 + 0.06 * sideTurn + 0.025 * burstEnergy) * (1 - 0.6 * focus);
-        uniforms.uHover.value = focus;
-
-        // Subtle perspective depth scale + gentle face-window fade so portrait eyes stay dominant
-        const depthNorm = (sinT + 1) * 0.5;
-        const baseScale =
-          state.orbitScale * (isCompact ? 0.66 + depthNorm * 0.24 : 0.78 + depthNorm * 0.26);
-        group.scale.setScalar(baseScale * (1 + focus * 0.14));
-
-        const relY = group.position.y / Math.max(0.01, state.portraitH);
-        const absRelX = Math.abs(group.position.x) / Math.max(0.01, state.portraitW);
-        const overFace =
-          sinT > 0 && relY > 0.14 && relY < 0.36 && absRelX < 0.28
-            ? 0.42 + (absRelX / 0.28) * 0.58
-            : 1.0;
-
-        const alpha =
-          THREE.MathUtils.clamp((0.68 + depthNorm * 0.3 + focus * 0.22) * overFace, 0, 1) *
-          state.fade;
-
-        frontMat.opacity = alpha;
-        backMat.opacity = alpha * 0.92;
-      }
-
+      applyPanelVisibility(state.fade, state.spinRad, dt);
       renderSplitDepthPasses();
 
       if (isSoftwareGl) {
@@ -833,11 +635,10 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
         state.active ||
         (window.scrollY >= 64 && !state.orbitExit);
 
-      // Latch ONCE on slight initial scroll — never hides or re-bursts on tiny scroll jitters
+      // Latch ONCE on slight initial scroll — never hides or restarts on scroll back/forth
       if (!state.orbitTriggered && scrollTriggerHit && !state.orbitExit) {
         state.orbitTriggered = true;
-        state.burstElapsed = 0;
-        syncPortraitGeometry(false);
+        syncPortraitGeometry();
       } else if (state.active || (state.orbitTriggered && !state.orbitExit)) {
         state.rectDirty = true;
       }
@@ -858,7 +659,8 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       state.pointerClientY = event.clientY;
       state.pointerDirty = true;
 
-      const pr = state.rectDirty || !state.portraitRect ? portraitEl.getBoundingClientRect() : state.portraitRect;
+      const pr =
+        state.rectDirty || !state.portraitRect ? portraitEl.getBoundingClientRect() : state.portraitRect;
       state.portraitRect = pr;
       const insetX = pr.width * 0.16;
       const insetY = pr.height * 0.06;
@@ -902,12 +704,11 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       renderer.compile(scene, camera);
     }
 
-    // Re-draw CanvasTextures once custom editorial fonts finish loading
     if (document.fonts?.ready) {
       Promise.race([
         Promise.all([
-          document.fonts.load('400 68px "Instrument Serif"'),
-          document.fonts.load('italic 400 68px "Instrument Serif"'),
+          document.fonts.load("400 24px Manrope"),
+          document.fonts.load("500 44px Manrope"),
           document.fonts.load("600 40px Manrope"),
         ]).then(() => document.fonts.ready),
         new Promise((resolve) => setTimeout(resolve, 2500)),
@@ -936,11 +737,9 @@ export default function PortraitOrbit({ heroRef, portraitRef }) {
       document.removeEventListener("visibilitychange", onVisibility);
       reducedMQ.removeEventListener("change", resize);
       compactMQ.removeEventListener("change", resize);
-      ringTracks.forEach((line) => {
-        line.geometry.dispose();
-        line.material.dispose();
-      });
-      cardEntries.forEach((entry) => {
+      pathArc.geometry.dispose();
+      pathArc.material.dispose();
+      panelEntries.forEach((entry) => {
         entry.frontTex.dispose();
         entry.backTex.dispose();
       });
