@@ -86,6 +86,7 @@ export class CinematicIntroAudio {
     this.thunderAssetBuffer = null;
     this.thunderLoadPromise = null;
     this.thunderHtmlAudio = null;
+    this.thunderBlobUrl = null;
     this.thunderPlayed = false;
     this.thunderGain = null;
     this.iosUnlocked = false;
@@ -179,7 +180,7 @@ export class CinematicIntroAudio {
     ) {
       return this.thunderFetchPromise;
     }
-    this.thunderFetchPromise = fetch(THUNDER_ASSET_URL, { cache: "force-cache" })
+    this.thunderFetchPromise = fetch(THUNDER_ASSET_URL, { cache: "default" })
       .then(async (res) => {
         if (!res.ok) {
           logWarn(`Thunder asset HTTP ${res.status} for ${THUNDER_ASSET_URL}`);
@@ -198,6 +199,7 @@ export class CinematicIntroAudio {
         if (!this.disposed) {
           this.thunderRawBytes = ab;
           logDebug(`Prefetched thunder asset (${ab.byteLength} bytes, type=${ct || "unknown"})`);
+          this._upgradeHtmlAudioToBlob(ab);
           if (this.ctx) this._preloadThunderAsset(this.ctx);
         }
         return ab;
@@ -205,15 +207,42 @@ export class CinematicIntroAudio {
       .catch((err) => {
         logWarn("Thunder asset fetch failed:", err?.message || err);
         return null;
+      })
+      .then((ab) => {
+        // Allow retry on subsequent unlock/tap if a cold-start or transient network fetch failed
+        if (!ab && !this.disposed) {
+          this.thunderFetchPromise = null;
+        }
+        return ab;
       });
     return this.thunderFetchPromise;
+  }
+
+  _upgradeHtmlAudioToBlob(ab) {
+    if (this.disposed || !ab || typeof Blob === "undefined" || typeof URL === "undefined" || !URL.createObjectURL) {
+      return;
+    }
+    try {
+      if (!this.thunderBlobUrl) {
+        this.thunderBlobUrl = URL.createObjectURL(new Blob([ab], { type: "audio/mpeg" }));
+      }
+      if (this.thunderHtmlAudio && this.thunderHtmlAudio.src !== this.thunderBlobUrl) {
+        this.thunderHtmlAudio.src = this.thunderBlobUrl;
+        this.thunderHtmlAudio.load?.();
+      }
+    } catch {
+      // Non-fatal; direct URL fallback remains intact
+    }
   }
 
   _ensureHtmlAudio() {
     if (this.disposed || typeof Audio === "undefined") return null;
     if (!this.thunderHtmlAudio) {
       try {
-        const el = new Audio(THUNDER_ASSET_URL);
+        if (this.thunderRawBytes && !this.thunderBlobUrl && typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+          this.thunderBlobUrl = URL.createObjectURL(new Blob([this.thunderRawBytes], { type: "audio/mpeg" }));
+        }
+        const el = new Audio(this.thunderBlobUrl || THUNDER_ASSET_URL);
         el.preload = "auto";
         el.volume = 0.92;
         el.setAttribute("playsinline", "");
@@ -222,6 +251,8 @@ export class CinematicIntroAudio {
         logWarn("Failed to create HTMLAudioElement fallback:", err?.message || err);
         return null;
       }
+    } else if (this.thunderRawBytes) {
+      this._upgradeHtmlAudioToBlob(this.thunderRawBytes);
     }
     return this.thunderHtmlAudio;
   }
@@ -244,18 +275,24 @@ export class CinematicIntroAudio {
       .then((ab) => {
         if (!ab || this.disposed || !this.ctx || this.ctx !== ctx) return null;
         return new Promise((resolve) => {
+          let settled = false;
+          const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            resolve(val);
+          };
           const decoded = ctx.decodeAudioData(
             ab.slice(0),
-            (buf) => resolve(buf),
+            (buf) => finish(buf),
             (err) => {
               logWarn("decodeAudioData failed for thunder asset:", err?.message || err);
-              resolve(null);
+              finish(null);
             }
           );
           if (decoded && typeof decoded.then === "function") {
-            decoded.then(resolve).catch((err) => {
+            decoded.then(finish).catch((err) => {
               logWarn("decodeAudioData promise rejected:", err?.message || err);
-              resolve(null);
+              finish(null);
             });
           }
         });
@@ -264,11 +301,16 @@ export class CinematicIntroAudio {
         if (!this.disposed && this.ctx === ctx && buf) {
           this.thunderAssetBuffer = buf;
           logDebug(`Decoded thunder buffer (${buf.duration.toFixed(2)}s, ${buf.numberOfChannels}ch)`);
+        } else if (!this.disposed && this.ctx === ctx) {
+          this.thunderLoadPromise = null;
         }
         return buf;
       })
       .catch((err) => {
         logWarn("Thunder decode pipeline failed:", err?.message || err);
+        if (!this.disposed && this.ctx === ctx) {
+          this.thunderLoadPromise = null;
+        }
         return null;
       });
     return this.thunderLoadPromise;
@@ -285,7 +327,7 @@ export class CinematicIntroAudio {
     if (!ctx) return this.state;
     this._ensureHtmlAudio();
 
-    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+    if (ctx.state !== "running" && ctx.state !== "closed" && typeof ctx.resume === "function") {
       try {
         const p = ctx.resume();
         if (p && typeof p.catch === "function") {
@@ -305,10 +347,11 @@ export class CinematicIntroAudio {
   }
 
   /**
-   * Attempt to create/resume AudioContext.
+   * Attempt to create/resume AudioContext without hanging indefinitely when browsers
+   * keep ctx.resume() pending on fresh deployed origins with no user gesture yet.
    * Returns current readiness state: "ready" | "blocked" | "unavailable" | "done".
    */
-  async unlock() {
+  async unlock(timeoutMs = 450) {
     if (this.disposed || this.state === "done") return this.state;
     this._configureAudioSession();
     const ctx = this._ensureContext();
@@ -322,10 +365,21 @@ export class CinematicIntroAudio {
       return "ready";
     }
 
+    let timeoutId = 0;
     try {
-      await ctx.resume();
+      const resumePromise = ctx.resume();
+      await Promise.race([
+        resumePromise,
+        new Promise((resolve) => {
+          timeoutId = window.setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+      // Prevent unhandled rejection if resume rejects after timeout
+      resumePromise?.catch?.(() => {});
     } catch (err) {
       logDebug("Autoplay blocked or resume failed:", err?.message || err);
+    } finally {
+      if (timeoutId) window.clearTimeout(timeoutId);
     }
 
     this.state = ctx.state === "running" ? "ready" : "blocked";
@@ -340,7 +394,7 @@ export class CinematicIntroAudio {
    * Wait briefly for thunder asset decoding to complete (used on explicit user tap)
    * without blocking indefinitely if the network is slow.
    */
-  async awaitThunderReady(timeoutMs = 260) {
+  async awaitThunderReady(timeoutMs = 550) {
     if (this.thunderAssetBuffer || this.disposed) return Boolean(this.thunderAssetBuffer);
     const p = this.ctx ? this._preloadThunderAsset(this.ctx) : this._prefetchThunderBytes();
     if (!p) return false;
@@ -846,6 +900,14 @@ export class CinematicIntroAudio {
         // Ignore cleanup errors
       }
       this.thunderHtmlAudio = null;
+    }
+    if (this.thunderBlobUrl && typeof URL !== "undefined" && URL.revokeObjectURL) {
+      try {
+        URL.revokeObjectURL(this.thunderBlobUrl);
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.thunderBlobUrl = null;
     }
     this.thunderRawBytes = null;
     this.thunderFetchPromise = null;

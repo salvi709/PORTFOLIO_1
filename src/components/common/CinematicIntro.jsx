@@ -14,7 +14,8 @@ const GLITCH_START_MS = 800;  // Stage 3 -> Stage 4: real branching lightning ha
 const REVEAL_SNAP_MS = 1520;  // Stage 4 -> Stage 5: crisp portrait lock-in (orbits stay hidden until scroll!)
 const SETTLE_END_MS = 1960;   // Overlay fully removed within ~2.0s after loader finishes
 const AUDIO_DISPOSE_MS = 3800; // Allow natural deep thunder decay tail to finish cleanly
-const PILL_HIDE_MS = 4200;
+const GESTURE_REPLAY_WINDOW_MS = 6500; // Allow first-gesture playback shortly after intro on fresh deployed origins
+const PILL_HIDE_MS = 12000;
 
 function readLiveVideoScale() {
   if (typeof window === "undefined") return 2.2;
@@ -131,24 +132,40 @@ export default function CinematicIntro({ loaderDone }) {
         if (effectDisposed || !audioRef.current) return;
         if (res === "ready") {
           setAudioStatus("ready");
+          const currentAudio = audioRef.current;
           if (sequenceStartedRef.current && introStartAtRef.current > 0) {
             const elapsedSec = (performance.now() - introStartAtRef.current) / 1000;
             if (elapsedSec < REVEAL_SNAP_MS / 1000) {
-              audioRef.current.schedule(elapsedSec);
+              currentAudio.schedule(elapsedSec);
               if (elapsedSec > 0.54) {
-                audioRef.current.awaitThunderReady(220).finally(() => {
-                  if (effectDisposed || !audioRef.current) return;
-                  audioRef.current.playThunderOnce();
+                currentAudio.awaitThunderReady(450).finally(() => {
+                  if (effectDisposed || audioRef.current !== currentAudio) return;
+                  currentAudio.playThunderOnce();
                 });
-                if (audioDisposeTimerRef.current) {
-                  window.clearTimeout(audioDisposeTimerRef.current);
-                  audioDisposeTimerRef.current = 0;
-                }
-                queueTimer(() => {
-                  audioRef.current?.dispose();
-                  audioRef.current = null;
-                }, 3200);
               }
+              if (audioDisposeTimerRef.current) {
+                window.clearTimeout(audioDisposeTimerRef.current);
+                audioDisposeTimerRef.current = 0;
+              }
+              audioDisposeTimerRef.current = queueTimer(() => {
+                audioRef.current?.dispose();
+                audioRef.current = null;
+                audioDisposeTimerRef.current = 0;
+              }, 3600);
+            } else if (elapsedSec <= GESTURE_REPLAY_WINDOW_MS / 1000) {
+              currentAudio.awaitThunderReady(450).finally(() => {
+                if (effectDisposed || audioRef.current !== currentAudio) return;
+                currentAudio.playThunderOnce();
+              });
+              if (audioDisposeTimerRef.current) {
+                window.clearTimeout(audioDisposeTimerRef.current);
+                audioDisposeTimerRef.current = 0;
+              }
+              audioDisposeTimerRef.current = queueTimer(() => {
+                audioRef.current?.dispose();
+                audioRef.current = null;
+                audioDisposeTimerRef.current = 0;
+              }, 3600);
             }
           }
           setPillLeaving(true);
@@ -300,13 +317,15 @@ export default function CinematicIntro({ loaderDone }) {
     if (!audio) return;
     // Call resume synchronously inside the click/tap stack for iOS Safari reliability
     audio.unlockSync();
-    const res = await audio.unlock();
+    const res = await audio.unlock(600);
     if (res === "ready") {
       setAudioStatus("ready");
-      await audio.awaitThunderReady(260);
       if (!audioRef.current || audioRef.current !== audio) return;
+
       if (sequenceStartedRef.current && introStartAtRef.current > 0) {
         const elapsedSec = (performance.now() - introStartAtRef.current) / 1000;
+        await audio.awaitThunderReady(550);
+        if (!audioRef.current || audioRef.current !== audio) return;
         if (elapsedSec < REVEAL_SNAP_MS / 1000) {
           audio.schedule(elapsedSec);
           if (elapsedSec > 0.54) {
@@ -315,22 +334,22 @@ export default function CinematicIntro({ loaderDone }) {
         } else {
           audio.playThunderOnce();
         }
-      } else {
-        audio.playThunderOnce();
+        if (audioDisposeTimerRef.current) {
+          window.clearTimeout(audioDisposeTimerRef.current);
+          audioDisposeTimerRef.current = 0;
+        }
+        audioDisposeTimerRef.current = queueTimer(() => {
+          audioRef.current?.dispose();
+          audioRef.current = null;
+          audioDisposeTimerRef.current = 0;
+        }, 3600);
       }
-      if (audioDisposeTimerRef.current) {
-        window.clearTimeout(audioDisposeTimerRef.current);
-        audioDisposeTimerRef.current = 0;
-      }
+      // If tapped during EntryTransition, keep audio alive & armed so schedule(0) fires on exact lightning strike
       setPillLeaving(true);
       queueTimer(() => {
         setPillHidden(true);
         setAudioStatus("hidden");
       }, 350);
-      queueTimer(() => {
-        audioRef.current?.dispose();
-        audioRef.current = null;
-      }, 3200);
     } else {
       // Fallback: if Web Audio stayed suspended, play the thunder MP3 directly via HTMLAudioElement
       if (audio.playThunderOnce()) {
@@ -340,6 +359,15 @@ export default function CinematicIntro({ loaderDone }) {
           setPillHidden(true);
           setAudioStatus("hidden");
         }, 350);
+        if (audioDisposeTimerRef.current) {
+          window.clearTimeout(audioDisposeTimerRef.current);
+          audioDisposeTimerRef.current = 0;
+        }
+        audioDisposeTimerRef.current = queueTimer(() => {
+          audioRef.current?.dispose();
+          audioRef.current = null;
+          audioDisposeTimerRef.current = 0;
+        }, 3600);
       }
     }
   };
